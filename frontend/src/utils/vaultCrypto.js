@@ -10,6 +10,9 @@ export const DEFAULT_KDF = { alg: 'argon2id', memoryKiB: 64 * 1024, iterations: 
 
 const AAD_DEK = new TextEncoder().encode('abydash-vault/dek/v1');
 const AAD_ITEM = new TextEncoder().encode('abydash-vault/item/v1');
+const AAD_PRIVATE_KEY = new TextEncoder().encode('abydash-vault/sharing-key/v1');
+const AAD_SHARE = new TextEncoder().encode('abydash-vault/share/v1');
+const ECDH_PARAMS = { name: 'ECDH', namedCurve: 'P-256' };
 
 const toB64 = (bytes) => {
   let s = '';
@@ -58,7 +61,37 @@ async function open(key, blob, aad) {
 
 const importDek = (raw) => crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 
-/** New vault: random 256-bit data key wrapped by the master-password key. */
+// ─── Sharing keypair ─────────────────────────────────────────────────────
+// Each admin has one long-term ECDH P-256 keypair. The public key is not
+// secret and is handed out to anyone who wants to share with you; the
+// private key is wrapped by the same KEK that wraps the DEK, so it's only
+// ever usable after the master password has unlocked the vault.
+
+async function generateSharingKeypair() {
+  return crypto.subtle.generateKey(ECDH_PARAMS, true, ['deriveKey']);
+}
+
+async function exportPublicKey(publicKey) {
+  return toB64(new Uint8Array(await crypto.subtle.exportKey('raw', publicKey)));
+}
+
+async function sealPrivateKey(kek, privateKey) {
+  const raw = new Uint8Array(await crypto.subtle.exportKey('pkcs8', privateKey));
+  return seal(kek, raw, AAD_PRIVATE_KEY);
+}
+
+async function openPrivateKey(kek, encryptedPrivateKey) {
+  const raw = await open(kek, encryptedPrivateKey, AAD_PRIVATE_KEY);
+  try {
+    return await crypto.subtle.importKey('pkcs8', raw, ECDH_PARAMS, true, ['deriveKey']);
+  } finally {
+    raw.fill(0);
+  }
+}
+
+const importRemotePublicKey = (b64) => crypto.subtle.importKey('raw', fromB64(b64), ECDH_PARAMS, true, []);
+
+/** New vault: random 256-bit data key wrapped by the master-password key, plus a sharing keypair. */
 export async function createVault(password) {
   const kdfSalt = toB64(randomBytes(16));
   const kdfParams = { ...DEFAULT_KDF };
@@ -67,7 +100,18 @@ export async function createVault(password) {
   const encryptedDek = await seal(kek, rawDek, AAD_DEK);
   const dek = await importDek(rawDek);
   rawDek.fill(0);
-  return { setup: { kdfSalt, kdfParams, authKey, encryptedDek }, dek, encryptedDek };
+
+  const { publicKey, privateKey } = await generateSharingKeypair();
+  const publicKeyB64 = await exportPublicKey(publicKey);
+  const encryptedPrivateKey = await sealPrivateKey(kek, privateKey);
+
+  return {
+    setup: { kdfSalt, kdfParams, authKey, encryptedDek, publicKey: publicKeyB64, encryptedPrivateKey },
+    dek,
+    encryptedDek,
+    privateKey,
+    publicKey: publicKeyB64,
+  };
 }
 
 /** Step 1 of unlocking: derive the auth key to prove the password to the server. */
@@ -83,8 +127,22 @@ export async function openDek(kek, encryptedDek) {
   }
 }
 
-/** Re-wraps the same data key under a new master password (items stay as they are). */
-export async function rewrapForNewPassword(currentPassword, newPassword, status, encryptedDek) {
+/** Step 3 (if sharing is enabled): unwrap the sharing private key the server returned. */
+export async function openSharingKey(kek, encryptedPrivateKey) {
+  if (!encryptedPrivateKey) return null;
+  return openPrivateKey(kek, encryptedPrivateKey);
+}
+
+/** For a vault that predates sharing: generate and wrap a keypair with the already-unlocked KEK. */
+export async function createSharingKeypair(kek) {
+  const { publicKey, privateKey } = await generateSharingKeypair();
+  const publicKeyB64 = await exportPublicKey(publicKey);
+  const encryptedPrivateKey = await sealPrivateKey(kek, privateKey);
+  return { body: { publicKey: publicKeyB64, encryptedPrivateKey }, privateKey, publicKey: publicKeyB64 };
+}
+
+/** Re-wraps the data key (and sharing private key, if any) under a new master password. */
+export async function rewrapForNewPassword(currentPassword, newPassword, status, encryptedDek, privateKey) {
   const current = await deriveKeys(currentPassword, status.kdfSalt, status.kdfParams);
   const raw = await open(current.kek, encryptedDek, AAD_DEK).catch(() => {
     throw new Error('Current master password is wrong');
@@ -94,8 +152,16 @@ export async function rewrapForNewPassword(currentPassword, newPassword, status,
     const newKdfParams = { ...DEFAULT_KDF };
     const next = await deriveKeys(newPassword, newKdfSalt, newKdfParams);
     const newEncryptedDek = await seal(next.kek, raw, AAD_DEK);
+    const newEncryptedPrivateKey = privateKey ? await sealPrivateKey(next.kek, privateKey) : undefined;
     return {
-      body: { currentAuthKey: current.authKey, newKdfSalt, newKdfParams, newAuthKey: next.authKey, newEncryptedDek },
+      body: {
+        currentAuthKey: current.authKey,
+        newKdfSalt,
+        newKdfParams,
+        newAuthKey: next.authKey,
+        newEncryptedDek,
+        ...(newEncryptedPrivateKey && { newEncryptedPrivateKey }),
+      },
       encryptedDek: newEncryptedDek,
       status: { ...status, kdfSalt: newKdfSalt, kdfParams: newKdfParams },
     };
@@ -110,6 +176,32 @@ export async function encryptItem(dek, data) {
 
 export async function decryptItem(dek, blob) {
   return JSON.parse(new TextDecoder().decode(await open(dek, blob, AAD_ITEM)));
+}
+
+// ─── Sharing an item ─────────────────────────────────────────────────────
+// Anonymous-sender ECDH: a fresh, single-use keypair is generated for this
+// one share, combined with the recipient's long-term public key to derive an
+// AES-256-GCM key. Only someone holding the recipient's private key can ever
+// redo that derivation, so only they can decrypt it — not the server, not
+// anyone else, not even the sender afterwards (the ephemeral key is discarded).
+
+export async function encryptForRecipient(recipientPublicKeyB64, data) {
+  const recipientPublicKey = await importRemotePublicKey(recipientPublicKeyB64);
+  const ephemeral = await crypto.subtle.generateKey(ECDH_PARAMS, true, ['deriveKey']);
+  const shareKey = await crypto.subtle.deriveKey(
+    { name: 'ECDH', public: recipientPublicKey }, ephemeral.privateKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt'],
+  );
+  const ephemeralPublicKey = await exportPublicKey(ephemeral.publicKey);
+  const payload = await seal(shareKey, new TextEncoder().encode(JSON.stringify(data)), AAD_SHARE);
+  return { ephemeralPublicKey, payload };
+}
+
+export async function decryptFromSender(privateKey, ephemeralPublicKeyB64, payload) {
+  const ephemeralPublicKey = await importRemotePublicKey(ephemeralPublicKeyB64);
+  const shareKey = await crypto.subtle.deriveKey(
+    { name: 'ECDH', public: ephemeralPublicKey }, privateKey, { name: 'AES-GCM', length: 256 }, false, ['decrypt'],
+  );
+  return JSON.parse(new TextDecoder().decode(await open(shareKey, payload, AAD_SHARE)));
 }
 
 // ─── Password tools ─────────────────────────────────────────────────────

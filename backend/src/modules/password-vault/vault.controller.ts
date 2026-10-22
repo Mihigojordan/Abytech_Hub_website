@@ -15,7 +15,14 @@ import { Response } from 'express';
 import { AdminJwtAuthGuard } from 'src/guards/adminGuard.guard';
 import { VAULT_SESSION_TTL_MS } from './vault-crypto.service';
 import { RequestWithVault, VAULT_SESSION_COOKIE, VaultSessionGuard } from './vault-session.guard';
-import { ChangeMasterInput, CipherBlob, SetupInput, VaultService } from './vault.service';
+import {
+  ChangeMasterInput,
+  CipherBlob,
+  CreateShareInput,
+  KeypairInput,
+  SetupInput,
+  VaultService,
+} from './vault.service';
 
 // Personal password locker. Every route needs a logged-in admin; item routes
 // additionally need an unlocked vault session. Request/response bodies only
@@ -62,9 +69,12 @@ export class VaultController {
     @Body('authKey') authKey: string,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { token, encryptedDek } = await this.vaultService.unlock(req.admin!.id, authKey);
+    const { token, encryptedDek, encryptedPrivateKey, publicKey } = await this.vaultService.unlock(
+      req.admin!.id,
+      authKey,
+    );
     this.setSession(res, token);
-    return { encryptedDek };
+    return { encryptedDek, encryptedPrivateKey, publicKey };
   }
 
   @Post('lock')
@@ -86,6 +96,44 @@ export class VaultController {
     const { token } = await this.vaultService.changeMaster(req.admin!.id, req.vault!.id, body);
     this.setSession(res, token);
     return { ok: true };
+  }
+
+  @Post('keypair')
+  @HttpCode(200)
+  @UseGuards(VaultSessionGuard)
+  enableSharing(@Req() req: RequestWithVault, @Body() body: KeypairInput) {
+    return this.vaultService.enableSharing(req.admin!.id, req.vault!.id, body);
+  }
+
+  @Get('directory')
+  @UseGuards(VaultSessionGuard)
+  getDirectory(@Req() req: RequestWithVault) {
+    return this.vaultService.getDirectory(req.admin!.id);
+  }
+
+  @Post('shares')
+  @UseGuards(VaultSessionGuard)
+  createShare(@Req() req: RequestWithVault, @Body() body: CreateShareInput) {
+    return this.vaultService.createShare(req.vault!.id, req.admin!.id, body);
+  }
+
+  @Get('shares/received')
+  @UseGuards(VaultSessionGuard)
+  listReceivedShares(@Req() req: RequestWithVault, @Res({ passthrough: true }) res: Response) {
+    res.setHeader('Cache-Control', 'no-store');
+    return this.vaultService.listReceivedShares(req.vault!.id);
+  }
+
+  @Get('shares/sent')
+  @UseGuards(VaultSessionGuard)
+  listSentShares(@Req() req: RequestWithVault) {
+    return this.vaultService.listSentShares(req.vault!.id);
+  }
+
+  @Delete('shares/:id')
+  @UseGuards(VaultSessionGuard)
+  revokeShare(@Req() req: RequestWithVault, @Param('id') id: string) {
+    return this.vaultService.revokeShare(req.vault!.id, id);
   }
 
   @Delete()

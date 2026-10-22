@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ResearchController } from './research.controller';
 import { ResearchService } from './research.service';
-import { PrismaService } from 'src/prisma/prisma.service';
 import { CloudinaryService } from 'src/global/cloudinary/cloudinary.service';
 import { NotificationModule } from '../notification/notification.module';
 
@@ -10,7 +9,6 @@ import { NotificationModule } from '../notification/notification.module';
   controllers: [ResearchController],
   providers: [
     ResearchService,
-    PrismaService,
     CloudinaryService,
   ],
   exports: [ResearchService],

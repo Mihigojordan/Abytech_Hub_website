@@ -27,6 +27,13 @@ const vaultService = {
   createItem: (payload) => wrap(() => api.post('/vault/items', { payload }), 'Failed to save item'),
   updateItem: (id, payload) => wrap(() => api.put(`/vault/items/${id}`, { payload }), 'Failed to save item'),
   deleteItem: (id) => wrap(() => api.delete(`/vault/items/${id}`), 'Failed to delete item'),
+
+  enableSharing: (body) => wrap(() => api.post('/vault/keypair', body), 'Failed to enable sharing'),
+  getDirectory: () => wrap(() => api.get('/vault/directory'), 'Failed to load the sharing directory'),
+  createShare: (body) => wrap(() => api.post('/vault/shares', body), 'Failed to share item'),
+  listReceivedShares: () => wrap(() => api.get('/vault/shares/received'), 'Failed to load shared items'),
+  listSentShares: () => wrap(() => api.get('/vault/shares/sent'), 'Failed to load your shares'),
+  revokeShare: (id) => wrap(() => api.delete(`/vault/shares/${id}`), 'Failed to revoke share'),
 };
 
 export default vaultService;

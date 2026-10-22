@@ -46,6 +46,9 @@ export interface SetupInput {
   kdfParams: KdfParams;
   authKey: string;
   encryptedDek: CipherBlob;
+  /** ECDH P-256 sharing keypair, generated client-side alongside the DEK. */
+  publicKey?: string;
+  encryptedPrivateKey?: CipherBlob;
 }
 
 export interface ChangeMasterInput {
@@ -54,6 +57,20 @@ export interface ChangeMasterInput {
   newKdfParams: KdfParams;
   newAuthKey: string;
   newEncryptedDek: CipherBlob;
+  /** Re-wrap of the same sharing private key under the new master password. */
+  newEncryptedPrivateKey?: CipherBlob;
+}
+
+export interface KeypairInput {
+  publicKey: string;
+  encryptedPrivateKey: CipherBlob;
+}
+
+export interface CreateShareInput {
+  toAdminId: string;
+  fromItemId?: string;
+  ephemeralPublicKey: string;
+  payload: CipherBlob;
 }
 
 @Injectable()
@@ -119,6 +136,7 @@ export class VaultService {
       kdfParams: vault.kdfParams,
       lockedUntil: vault.lockedUntil && vault.lockedUntil > new Date() ? vault.lockedUntil : null,
       lastUnlockedAt: vault.lastUnlockedAt,
+      canShare: Boolean(vault.publicKey),
     };
   }
 
@@ -127,6 +145,7 @@ export class VaultService {
     const kdfParams = this.assertKdf(input?.kdfParams);
     const authKey = this.assertBase64(input?.authKey, 'authKey', 32);
     const dek = this.assertBlob(input?.encryptedDek, 'encryptedDek');
+    const keypair = input?.publicKey ? this.assertKeypair(input) : null;
 
     const existing = await this.prisma.vaultAccount.findUnique({ where: { adminId } });
     if (existing) throw new ConflictException('Vault already exists');
@@ -144,6 +163,8 @@ export class VaultService {
         authSalt,
         authHash,
         encryptedDek: this.crypto.seal(dek, this.dekContext(id)),
+        publicKey: keypair?.publicKey ?? null,
+        encryptedPrivateKey: keypair ? this.crypto.seal(keypair.privateKey, this.privateKeyContext(id)) : null,
         lastUnlockedAt: new Date(),
       },
     });
@@ -165,6 +186,10 @@ export class VaultService {
     });
     return {
       encryptedDek: JSON.parse(this.crypto.open(fresh.encryptedDek, this.dekContext(fresh.id))),
+      encryptedPrivateKey: fresh.encryptedPrivateKey
+        ? JSON.parse(this.crypto.open(fresh.encryptedPrivateKey, this.privateKeyContext(fresh.id)))
+        : null,
+      publicKey: fresh.publicKey,
       token: this.issueSession(adminId, fresh.id, fresh.sessionVersion),
     };
   }
@@ -183,12 +208,20 @@ export class VaultService {
     const kdfParams = this.assertKdf(input?.newKdfParams);
     const newAuthKey = this.assertBase64(input?.newAuthKey, 'newAuthKey', 32);
     const dek = this.assertBlob(input?.newEncryptedDek, 'newEncryptedDek');
+    // The keypair itself never changes (existing shares are wrapped to the same
+    // public key) — only its private-key envelope is re-wrapped for the new KEK.
+    const newPrivateKey = input?.newEncryptedPrivateKey
+      ? this.assertBlob(input.newEncryptedPrivateKey, 'newEncryptedPrivateKey')
+      : null;
 
     const vault = await this.prisma.vaultAccount.findUnique({ where: { id: vaultId } });
     if (!vault || vault.adminId !== adminId) throw new NotFoundException('Vault not found');
     this.assertNotLockedOut(vault.lockedUntil);
     if (!(await this.crypto.verifyAuthKey(currentAuthKey, vault.authSalt, vault.authHash))) {
       await this.recordFailure(vault.id);
+    }
+    if (vault.publicKey && !newPrivateKey) {
+      throw new BadRequestException('newEncryptedPrivateKey is required for a sharing-enabled vault');
     }
 
     const authSalt = this.crypto.newSalt();
@@ -200,12 +233,30 @@ export class VaultService {
         authSalt,
         authHash: await this.crypto.hashAuthKey(newAuthKey, authSalt),
         encryptedDek: this.crypto.seal(dek, this.dekContext(vault.id)),
+        ...(newPrivateKey && { encryptedPrivateKey: this.crypto.seal(newPrivateKey, this.privateKeyContext(vault.id)) }),
         failedAttempts: 0,
         lockedUntil: null,
         sessionVersion: { increment: 1 },
       },
     });
     return { token: this.issueSession(adminId, updated.id, updated.sessionVersion) };
+  }
+
+  /** One-time backfill for vaults created before sharing existed. */
+  async enableSharing(adminId: string, vaultId: string, input: KeypairInput) {
+    const keypair = this.assertKeypair(input);
+    const vault = await this.prisma.vaultAccount.findUnique({ where: { id: vaultId } });
+    if (!vault || vault.adminId !== adminId) throw new NotFoundException('Vault not found');
+    if (vault.publicKey) throw new ConflictException('Sharing is already enabled for this vault');
+
+    await this.prisma.vaultAccount.update({
+      where: { id: vault.id },
+      data: {
+        publicKey: keypair.publicKey,
+        encryptedPrivateKey: this.crypto.seal(keypair.privateKey, this.privateKeyContext(vault.id)),
+      },
+    });
+    return { ok: true };
   }
 
   /**
@@ -262,6 +313,89 @@ export class VaultService {
       select: { sessionVersion: true },
     });
     return vault?.sessionVersion ?? null;
+  }
+
+  // ─── Sharing ───────────────────────────────────────────────────────────
+  // An item is shared by wrapping an independent, encrypted snapshot of it to
+  // the recipient's public key (ephemeral ECDH + AES-256-GCM) entirely in the
+  // browser before it reaches here. The server only ever adds its own opaque
+  // wrap layer on top, exactly as it does for personal items — it can't read
+  // a shared item's contents any more than it can read a personal one.
+
+  /** Every other admin who has sharing enabled, so the sender can pick a recipient. */
+  async getDirectory(selfAdminId: string) {
+    const accounts = await this.prisma.vaultAccount.findMany({
+      where: { publicKey: { not: null }, adminId: { not: selfAdminId } },
+      select: { adminId: true, publicKey: true },
+    });
+    return accounts.map((a) => ({ adminId: a.adminId, publicKey: a.publicKey }));
+  }
+
+  async createShare(fromVaultId: string, fromAdminId: string, input: CreateShareInput) {
+    if (!input?.toAdminId || typeof input.toAdminId !== 'string') {
+      throw new BadRequestException('toAdminId is required');
+    }
+    if (input.toAdminId === fromAdminId) {
+      throw new BadRequestException('Cannot share an item with yourself');
+    }
+    const ephemeralPublicKey = this.assertBase64(input.ephemeralPublicKey, 'ephemeralPublicKey', 65);
+    const payload = this.assertBlob(input.payload, 'payload');
+    const fromItemId =
+      input.fromItemId !== undefined && input.fromItemId !== null ? String(input.fromItemId) : null;
+
+    const toVault = await this.prisma.vaultAccount.findUnique({ where: { adminId: input.toAdminId } });
+    if (!toVault || !toVault.publicKey) {
+      throw new NotFoundException('That admin has not enabled their locker for sharing');
+    }
+
+    const share = await this.prisma.vaultSharedItem.create({
+      data: {
+        fromVaultId,
+        toVaultId: toVault.id,
+        fromItemId,
+        ephemeralPublicKey,
+        payload: this.crypto.seal(payload, this.shareContext(toVault.id)),
+      },
+    });
+    return { id: share.id, createdAt: share.createdAt };
+  }
+
+  /** Items shared TO me — still just ciphertext; my browser decrypts them with my private key. */
+  async listReceivedShares(toVaultId: string) {
+    const shares = await this.prisma.vaultSharedItem.findMany({
+      where: { toVaultId },
+      orderBy: { createdAt: 'desc' },
+      include: { fromVault: { select: { adminId: true } } },
+    });
+    return shares.map((s) => ({
+      id: s.id,
+      fromAdminId: s.fromVault.adminId,
+      ephemeralPublicKey: s.ephemeralPublicKey,
+      payload: JSON.parse(this.crypto.open(s.payload, this.shareContext(toVaultId))),
+      createdAt: s.createdAt,
+    }));
+  }
+
+  /** What I've shared and with whom — metadata only; I can't re-decrypt my own sent shares. */
+  async listSentShares(fromVaultId: string) {
+    const shares = await this.prisma.vaultSharedItem.findMany({
+      where: { fromVaultId },
+      orderBy: { createdAt: 'desc' },
+      include: { toVault: { select: { adminId: true } } },
+    });
+    return shares.map((s) => ({
+      id: s.id,
+      toAdminId: s.toVault.adminId,
+      fromItemId: s.fromItemId,
+      createdAt: s.createdAt,
+    }));
+  }
+
+  async revokeShare(fromVaultId: string, id: string) {
+    const share = await this.prisma.vaultSharedItem.findUnique({ where: { id } });
+    if (!share || share.fromVaultId !== fromVaultId) throw new NotFoundException('Share not found');
+    await this.prisma.vaultSharedItem.delete({ where: { id } });
+    return { deleted: true };
   }
 
   // ─── Helpers ───────────────────────────────────────────────────────────
@@ -325,5 +459,21 @@ export class VaultService {
 
   private itemContext(vaultId: string) {
     return `vault-item:${vaultId}`;
+  }
+
+  private privateKeyContext(vaultId: string) {
+    return `vault-privkey:${vaultId}`;
+  }
+
+  /** Shares are bound to the *recipient's* vault id, not the sender's. */
+  private shareContext(toVaultId: string) {
+    return `vault-share:${toVaultId}`;
+  }
+
+  /** Raw uncompressed P-256 point: 0x04 prefix + 32-byte X + 32-byte Y = 65 bytes. */
+  private assertKeypair(input: { publicKey?: unknown; encryptedPrivateKey?: unknown }) {
+    const publicKey = this.assertBase64(input.publicKey, 'publicKey', 65);
+    const privateKey = this.assertBlob(input.encryptedPrivateKey, 'encryptedPrivateKey');
+    return { publicKey, privateKey };
   }
 }

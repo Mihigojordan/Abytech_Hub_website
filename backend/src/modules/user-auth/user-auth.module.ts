@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { UserAuthController } from './user-auth.controller';
 import { UserAuthService } from './user-auth.service';
-import { PrismaService } from 'src/prisma/prisma.service';
 import { UserJwtAuthGuard } from 'src/guards/userGuard.guard';
 
 @Module({
@@ -13,7 +12,7 @@ import { UserJwtAuthGuard } from 'src/guards/userGuard.guard';
         }),
     ],
     controllers: [UserAuthController],
-    providers: [UserAuthService, PrismaService, UserJwtAuthGuard],
+    providers: [UserAuthService, UserJwtAuthGuard],
     exports: [UserAuthService, UserJwtAuthGuard],
 })
 export class UserAuthModule { }

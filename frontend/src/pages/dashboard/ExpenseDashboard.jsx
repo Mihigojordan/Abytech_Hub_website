@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import expenseService from '../../services/expenseService';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useDashboardTheme } from '../../utils/dashboardTheme';
 import { ORG, TEAL, bb, bc, ba } from '../../utils/homeConstants';
 import { API_URL } from '../../api/api';
@@ -165,6 +165,7 @@ const ExpenseDashboard = () => {
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [formError, setFormError] = useState('');
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const { isDark, bg, bg2, bg3, textC, text2, text3, border } = useDashboardTheme();
 
@@ -380,6 +381,18 @@ const ExpenseDashboard = () => {
     setSelectedExpense(expense);
     setShowViewModal(true);
   };
+
+  // Deep link from a notification, e.g. /admin/dashboard/expense?expenseId=...
+  useEffect(() => {
+    const id = searchParams.get('expenseId');
+    if (!id || allExpenses.length === 0) return;
+    const match = allExpenses.find((e) => e.id === id);
+    if (match) handleViewExpense(match);
+    setSearchParams((prev) => {
+      prev.delete('expenseId');
+      return prev;
+    }, { replace: true });
+  }, [searchParams, allExpenses]);
 
   const handleDeleteExpense = async (expense) => {
     if (!expense?.id) {

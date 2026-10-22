@@ -3,11 +3,14 @@ import {
     Lock, LockKeyhole, Unlock, ShieldCheck, ShieldAlert, KeyRound, Code2, StickyNote, Fingerprint,
     Plus, Search, Eye, EyeOff, Copy, Pencil, Trash2, X, Wand2, ExternalLink, Loader2, Settings, Check,
     AlertCircle, CheckCircle, XCircle, Grid3X3, List, Table, ChevronLeft, ChevronRight,
+    Share2, Users, Inbox, Download, Ban,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import vaultService from '../../services/vaultService';
+import adminAuthService from '../../services/adminAuthService';
 import {
-    createVault, deriveUnlockKeys, openDek, rewrapForNewPassword, encryptItem, decryptItem,
+    createVault, deriveUnlockKeys, openDek, openSharingKey, createSharingKeypair, rewrapForNewPassword,
+    encryptItem, decryptItem, encryptForRecipient, decryptFromSender,
     generatePassword, passwordStrength, MIN_MASTER_LENGTH,
 } from '../../utils/vaultCrypto';
 import { useDashboardTheme } from '../../utils/dashboardTheme';
@@ -276,7 +279,7 @@ function SecretReveal({ theme, item, onCopy, copiedKey, compact }) {
     );
 }
 
-function ItemActions({ theme, item, onCopy, onEdit, onDelete, copiedKey }) {
+function ItemActions({ theme, item, onCopy, onEdit, onDelete, onShare, copiedKey }) {
     const d = item.data;
     return (
         <div className="flex items-center justify-end space-x-1">
@@ -292,6 +295,12 @@ function ItemActions({ theme, item, onCopy, onEdit, onDelete, copiedKey }) {
                     <ExternalLink size={14} />
                 </a>
             )}
+            {onShare && (
+                <button onClick={onShare} disabled={item.broken} title="Share with another admin"
+                    style={{ padding: 6, borderRadius: 4, background: theme.bg3, border: `1px solid ${theme.border}`, color: theme.textC, cursor: item.broken ? 'not-allowed' : 'pointer', opacity: item.broken ? 0.5 : 1, display: 'flex' }}>
+                    <Share2 size={14} />
+                </button>
+            )}
             <button onClick={onEdit} disabled={item.broken} title="Edit"
                 style={{ padding: 6, borderRadius: 4, background: theme.bg3, border: `1px solid ${theme.border}`, color: theme.textC, cursor: item.broken ? 'not-allowed' : 'pointer', opacity: item.broken ? 0.5 : 1, display: 'flex' }}>
                 <Pencil size={14} />
@@ -306,7 +315,7 @@ function ItemActions({ theme, item, onCopy, onEdit, onDelete, copiedKey }) {
 
 // ─── Item card (restyled like Employee Management's grid card) ──
 
-function ItemCard({ theme, item, onCopy, onEdit, onDelete, copiedKey }) {
+function ItemCard({ theme, item, onCopy, onEdit, onDelete, onShare, copiedKey }) {
     const [reveal, setReveal] = useState(false);
     const { Icon } = typeMeta(item.data.type);
     const d = item.data;
@@ -364,6 +373,12 @@ function ItemCard({ theme, item, onCopy, onEdit, onDelete, copiedKey }) {
                             {copiedKey === `${item.id}:user` ? <Check size={14} /> : <Copy size={14} />}
                         </button>
                     )}
+                    {onShare && (
+                        <button onClick={onShare} disabled={item.broken} title="Share with another admin"
+                            style={{ padding: 6, borderRadius: 4, background: theme.bg3, border: `1px solid ${theme.border}`, color: theme.textC, cursor: item.broken ? 'not-allowed' : 'pointer', opacity: item.broken ? 0.5 : 1, display: 'flex' }}>
+                            <Share2 size={14} />
+                        </button>
+                    )}
                     <button onClick={onEdit} disabled={item.broken} title="Edit"
                         style={{ padding: 6, borderRadius: 4, background: theme.bg3, border: `1px solid ${theme.border}`, color: theme.textC, cursor: item.broken ? 'not-allowed' : 'pointer', opacity: item.broken ? 0.5 : 1, display: 'flex' }}>
                         <Pencil size={14} />
@@ -410,9 +425,12 @@ function SetupScreen({ theme, onCreated }) {
         setBusy(true);
         setError('');
         try {
-            const { setup, dek, encryptedDek } = await createVault(pw);
+            const { setup, dek, encryptedDek, privateKey } = await createVault(pw);
             await vaultService.setup(setup);
-            onCreated({ dek, encryptedDek, status: { exists: true, kdfSalt: setup.kdfSalt, kdfParams: setup.kdfParams } });
+            onCreated({
+                dek, encryptedDek, privateKey,
+                status: { exists: true, kdfSalt: setup.kdfSalt, kdfParams: setup.kdfParams, canShare: true },
+            });
         } catch (err) {
             setError(err.message);
             setBusy(false);
@@ -465,10 +483,13 @@ function UnlockScreen({ theme, status, onUnlocked, onDestroyed }) {
         setError('');
         try {
             const { kek, authKey } = await deriveUnlockKeys(pw, status);
-            const { encryptedDek } = await vaultService.unlock(authKey);
+            const { encryptedDek, encryptedPrivateKey } = await vaultService.unlock(authKey);
             const dek = await openDek(kek, encryptedDek);
+            const privateKey = await openSharingKey(kek, encryptedPrivateKey);
             setPw('');
-            onUnlocked({ dek, encryptedDek });
+            // Legacy vaults (no sharing key yet) carry `kek` through so the page can
+            // silently backfill one — it's never stored, just used once here.
+            onUnlocked({ dek, encryptedDek, privateKey, kek: privateKey ? undefined : kek });
         } catch (err) {
             if (err.lockedUntil) setLockedUntil(new Date(err.lockedUntil));
             setError(err.attemptsLeft !== undefined ? `${err.message} — ${err.attemptsLeft} attempt(s) left before lockout` : err.message);
@@ -537,7 +558,7 @@ function ResetModal({ theme, onClose, onDone }) {
     );
 }
 
-function ChangeMasterModal({ theme, status, encryptedDek, onClose, onChanged }) {
+function ChangeMasterModal({ theme, status, encryptedDek, privateKey, onClose, onChanged }) {
     const [current, setCurrent] = useState('');
     const [next, setNext] = useState('');
     const [confirm, setConfirm] = useState('');
@@ -552,7 +573,7 @@ function ChangeMasterModal({ theme, status, encryptedDek, onClose, onChanged }) 
         setBusy(true);
         setError('');
         try {
-            const result = await rewrapForNewPassword(current, next, status, encryptedDek);
+            const result = await rewrapForNewPassword(current, next, status, encryptedDek, privateKey);
             await vaultService.changeMaster(result.body);
             onChanged(result);
         } catch (err) {
@@ -619,6 +640,146 @@ function DeleteItemModal({ theme, item, busy, onCancel, onConfirm }) {
     );
 }
 
+// ─── Share an item with another admin ────────────────
+
+function ShareModal({ theme, item, directory, adminNames, existingShares, onClose, onShare, onRevoke }) {
+    const [query, setQuery] = useState('');
+    const [sharing, setSharing] = useState(null); // adminId currently being shared to
+    const [revoking, setRevoking] = useState(null); // share id currently being revoked
+    const [error, setError] = useState('');
+
+    const sharedToIds = new Set(existingShares.map((s) => s.toAdminId));
+    const candidates = directory
+        .map((d) => ({ ...d, name: adminNames[d.adminId] || 'Unknown admin' }))
+        .filter((d) => !sharedToIds.has(d.adminId))
+        .filter((d) => d.name.toLowerCase().includes(query.trim().toLowerCase()))
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+    const share = async (adminId) => {
+        setSharing(adminId);
+        setError('');
+        try {
+            await onShare(adminId);
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setSharing(null);
+        }
+    };
+
+    const revoke = async (shareId) => {
+        setRevoking(shareId);
+        try {
+            await onRevoke(shareId);
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setRevoking(null);
+        }
+    };
+
+    return (
+        <Modal theme={theme} title={`Share "${item.data.title}"`}
+            subtitle="Encrypted directly to each recipient — the server never sees the contents" onClose={onClose} width={440}>
+            <ErrorText>{error}</ErrorText>
+
+            {existingShares.length > 0 && (
+                <div style={{ marginBottom: 16 }}>
+                    <span style={labelStyle(theme)}>Currently shared with</span>
+                    <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        {existingShares.map((s) => (
+                            <div key={s.id} className="flex items-center justify-between"
+                                style={{ padding: '6px 10px', borderRadius: 4, background: theme.bg3, border: `1px solid ${theme.border}` }}>
+                                <span style={ba(12, 600, { color: theme.textC })}>{adminNames[s.toAdminId] || 'Unknown admin'}</span>
+                                <button onClick={() => revoke(s.id)} disabled={revoking === s.id} title="Revoke access"
+                                    style={{ padding: 4, borderRadius: 4, background: 'rgba(232,64,64,.1)', border: '1px solid rgba(232,64,64,.3)', color: '#e84040', cursor: revoking === s.id ? 'not-allowed' : 'pointer', display: 'flex' }}>
+                                    <Ban size={13} />
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            <Field theme={theme} label="Share with">
+                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search admins..." style={inputStyle(theme)} autoFocus />
+            </Field>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 220, overflowY: 'auto' }}>
+                {candidates.length === 0 ? (
+                    <p style={ba(12, 400, { color: theme.text2 })}>
+                        {directory.length === 0 ? 'No other admins have sharing enabled yet.' : 'No matches.'}
+                    </p>
+                ) : candidates.map((c) => (
+                    <button key={c.adminId} onClick={() => share(c.adminId)} disabled={sharing === c.adminId}
+                        className="flex items-center justify-between"
+                        style={{ padding: '8px 10px', borderRadius: 4, background: theme.bg3, border: `1px solid ${theme.border}`, color: theme.textC, cursor: sharing === c.adminId ? 'not-allowed' : 'pointer', ...ba(13, 600) }}>
+                        <span>{c.name}</span>
+                        {sharing === c.adminId ? <Loader2 size={14} className="animate-spin" /> : <Share2 size={14} />}
+                    </button>
+                ))}
+            </div>
+        </Modal>
+    );
+}
+
+// ─── Shared-with-me card (read-only) ─────────────────
+
+function SharedItemCard({ theme, share, adminName, onCopy, onSave, copiedKey, saving }) {
+    const [reveal, setReveal] = useState(false);
+    const d = share.data;
+    const { Icon } = typeMeta(d.type);
+    const copyKey = `${share.id}:secret`;
+
+    return (
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}
+            style={{ background: theme.bg2, border: `1px solid ${theme.border}`, borderRadius: 4, padding: 16 }}>
+            <div className="flex items-start justify-between mb-3">
+                <div className="flex items-center space-x-3 flex-1 min-w-0">
+                    <div style={{ width: 40, height: 40, borderRadius: '50%', background: TEAL, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <Icon size={18} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                        <h3 style={{ fontSize: 14, fontWeight: 600, color: theme.textC }} className="truncate">{d.title}</h3>
+                        <p style={{ fontSize: 12, color: theme.text2 }} className="truncate">Shared by {adminName}</p>
+                    </div>
+                </div>
+                <TypeBadge type={d.type} />
+            </div>
+
+            {d.type !== 'note' && (
+                <div className="flex items-center gap-2 mb-3">
+                    <code style={{ flex: 1, padding: '8px 10px', borderRadius: 4, background: theme.bg3, color: theme.textC, fontSize: 12, wordBreak: 'break-all', border: `1px solid ${theme.border}` }}>
+                        {reveal ? d.secret : '•'.repeat(Math.min(d.secret?.length || 12, 24))}
+                    </code>
+                    <button onClick={() => setReveal((r) => !r)} title={reveal ? 'Hide' : 'Reveal'}
+                        style={{ padding: 6, borderRadius: 4, background: theme.bg3, border: `1px solid ${theme.border}`, color: theme.textC, cursor: 'pointer', display: 'flex' }}>
+                        {reveal ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                    <button onClick={() => onCopy(d.secret, copyKey)} title="Copy secret (clipboard clears in 30s)"
+                        style={{ padding: 6, borderRadius: 4, background: copiedKey === copyKey ? 'rgba(74,222,128,.15)' : theme.bg3, border: `1px solid ${copiedKey === copyKey ? 'rgba(74,222,128,.3)' : theme.border}`, color: copiedKey === copyKey ? '#4ade80' : theme.textC, cursor: 'pointer', display: 'flex' }}>
+                        {copiedKey === copyKey ? <Check size={14} /> : <Copy size={14} />}
+                    </button>
+                </div>
+            )}
+            {d.notes && (
+                <p style={ba(12, 400, { color: theme.text2, marginBottom: 10, whiteSpace: 'pre-wrap', wordBreak: 'break-word' })}>
+                    {d.type === 'note' && !reveal ? (
+                        <button onClick={() => setReveal(true)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: ORG, padding: 0, ...bc(13, 700) }}>Show note</button>
+                    ) : d.notes}
+                </p>
+            )}
+
+            <div className="flex items-center justify-between pt-3" style={{ borderTop: `1px solid ${theme.border}` }}>
+                <span style={ba(11, 400, { color: theme.text3 })}>{new Date(share.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                <button onClick={onSave} disabled={saving || share.broken} title="Save a copy to your own locker"
+                    style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', borderRadius: 4, background: theme.bg3, border: `1px solid ${theme.border}`, color: theme.textC, cursor: saving || share.broken ? 'not-allowed' : 'pointer', ...bc(12, 700) }}>
+                    {saving ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Save a copy
+                </button>
+            </div>
+        </motion.div>
+    );
+}
+
 // ─── Page ────────────────────────────────────────────
 
 export default function PasswordVaultPage() {
@@ -641,9 +802,18 @@ export default function PasswordVaultPage() {
     const [copiedKey, setCopiedKey] = useState(null);
     const [operationStatus, setOperationStatus] = useState(null);
 
+    const [activeTab, setActiveTab] = useState('mine'); // mine | shared
+    const [adminDirectory, setAdminDirectory] = useState([]); // [{adminId, publicKey}]
+    const [adminNames, setAdminNames] = useState({}); // {adminId: name}
+    const [sentShares, setSentShares] = useState([]);
+    const [sharedWithMe, setSharedWithMe] = useState([]);
+    const [shareModalItem, setShareModalItem] = useState(null);
+    const [savingSharedId, setSavingSharedId] = useState(null);
+
     // Keys live only in memory (never state, storage or the network).
     const dekRef = useRef(null);
     const encryptedDekRef = useRef(null);
+    const privateKeyRef = useRef(null);
     const clipboardTimer = useRef(null);
 
     const showOperationStatus = useCallback((type, message, duration = 3000) => {
@@ -668,11 +838,18 @@ export default function PasswordVaultPage() {
     const lockLocal = useCallback(() => {
         dekRef.current = null;
         encryptedDekRef.current = null;
+        privateKeyRef.current = null;
         setItems([]);
         setEditing(null);
         setShowChangeMaster(false);
         setQuery('');
         setTypeFilter('all');
+        setActiveTab('mine');
+        setAdminDirectory([]);
+        setAdminNames({});
+        setSentShares([]);
+        setSharedWithMe([]);
+        setShareModalItem(null);
     }, []);
 
     const lock = useCallback(async () => {
@@ -703,13 +880,78 @@ export default function PasswordVaultPage() {
         setItems(decrypted);
     }, [guard]);
 
-    const onUnlocked = useCallback(async ({ dek, encryptedDek, status: newStatus }) => {
+    const loadDirectory = useCallback(async () => {
+        try {
+            const [dir, admins] = await Promise.all([
+                guard(() => vaultService.getDirectory()),
+                adminAuthService.getAllAdmins(),
+            ]);
+            setAdminDirectory(dir);
+            const names = {};
+            (Array.isArray(admins) ? admins : []).forEach((a) => {
+                names[a.id] = a.adminName || a.adminEmail || 'Unknown admin';
+            });
+            setAdminNames(names);
+        } catch {
+            // Non-fatal: the share picker just shows as empty.
+        }
+    }, [guard]);
+
+    const loadSentShares = useCallback(async () => {
+        try {
+            setSentShares(await guard(() => vaultService.listSentShares()));
+        } catch {
+            // Non-fatal.
+        }
+    }, [guard]);
+
+    const loadSharedWithMe = useCallback(async () => {
+        if (!privateKeyRef.current) return setSharedWithMe([]);
+        try {
+            const rows = await guard(() => vaultService.listReceivedShares());
+            const decrypted = await Promise.all(rows.map(async (row) => {
+                try {
+                    const data = await decryptFromSender(privateKeyRef.current, row.ephemeralPublicKey, row.payload);
+                    return { id: row.id, fromAdminId: row.fromAdminId, createdAt: row.createdAt, data };
+                } catch {
+                    return {
+                        id: row.id, fromAdminId: row.fromAdminId, createdAt: row.createdAt,
+                        data: { ...EMPTY_ITEM, title: '⚠ Unreadable shared item', type: 'secret' }, broken: true,
+                    };
+                }
+            }));
+            setSharedWithMe(decrypted);
+        } catch (err) {
+            setLoadError(err.message);
+        }
+    }, [guard]);
+
+    const onUnlocked = useCallback(async ({ dek, encryptedDek, privateKey, kek, status: newStatus }) => {
         dekRef.current = dek;
         encryptedDekRef.current = encryptedDek;
-        if (newStatus) setStatus(newStatus);
+
+        // Legacy vault with no sharing key yet: generate and register one now,
+        // transparently, while the KEK we were just handed is still in scope.
+        if (!privateKey && kek) {
+            try {
+                const generated = await createSharingKeypair(kek);
+                await vaultService.enableSharing(generated.body);
+                privateKey = generated.privateKey;
+                newStatus = { ...(newStatus || {}), canShare: true };
+            } catch {
+                // Sharing just won't be available this session; everything else still works.
+            }
+        }
+        privateKeyRef.current = privateKey || null;
+
+        if (newStatus) setStatus((s) => ({ ...(s || {}), ...newStatus }));
         setPhase('unlocked');
-        try { await loadItems(); } catch (err) { setLoadError(err.message); }
-    }, [loadItems]);
+        try {
+            await Promise.all([loadItems(), loadDirectory(), loadSentShares(), loadSharedWithMe()]);
+        } catch (err) {
+            setLoadError(err.message);
+        }
+    }, [loadItems, loadDirectory, loadSentShares, loadSharedWithMe]);
 
     // Auto-lock after inactivity and when leaving the page.
     useEffect(() => {
@@ -754,6 +996,35 @@ export default function PasswordVaultPage() {
         }
         setEditing(null);
         showOperationStatus('success', 'Item saved successfully');
+    };
+
+    const shareWithAdmin = async (toAdminId) => {
+        const recipient = adminDirectory.find((a) => a.adminId === toAdminId);
+        if (!recipient) throw new Error('Recipient not found');
+        const { ephemeralPublicKey, payload } = await encryptForRecipient(recipient.publicKey, shareModalItem.data);
+        await guard(() => vaultService.createShare({ toAdminId, fromItemId: shareModalItem.id, ephemeralPublicKey, payload }));
+        await loadSentShares();
+        showOperationStatus('success', `Shared with ${adminNames[toAdminId] || 'admin'}`);
+    };
+
+    const revokeShare = async (shareId) => {
+        await guard(() => vaultService.revokeShare(shareId));
+        setSentShares((prev) => prev.filter((s) => s.id !== shareId));
+        showOperationStatus('success', 'Share revoked');
+    };
+
+    const saveSharedCopy = async (share) => {
+        try {
+            setSavingSharedId(share.id);
+            const payload = await encryptItem(dekRef.current, share.data);
+            const row = await guard(() => vaultService.createItem(payload));
+            setItems((prev) => [{ id: row.id, updatedAt: row.updatedAt, data: share.data }, ...prev]);
+            showOperationStatus('success', 'Saved to your locker');
+        } catch (err) {
+            showOperationStatus('error', err.message || 'Failed to save item');
+        } finally {
+            setSavingSharedId(null);
+        }
     };
 
     const confirmDeleteItem = async () => {
@@ -806,7 +1077,8 @@ export default function PasswordVaultPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {pageItems.map((item) => (
                 <ItemCard key={item.id} theme={theme} item={item} copiedKey={copiedKey}
-                    onCopy={copy} onEdit={() => !item.broken && setEditing(item)} onDelete={() => setDeleteTarget(item)} />
+                    onCopy={copy} onEdit={() => !item.broken && setEditing(item)} onDelete={() => setDeleteTarget(item)}
+                    onShare={() => !item.broken && setShareModalItem(item)} />
             ))}
         </div>
     );
@@ -854,7 +1126,8 @@ export default function PasswordVaultPage() {
                                 <td className="py-2 px-3 hidden xl:table-cell" style={{ color: text2 }}>{formatDate(item.updatedAt)}</td>
                                 <td className="py-2 px-3">
                                     <ItemActions theme={theme} item={item} onCopy={copy} copiedKey={copiedKey}
-                                        onEdit={() => !item.broken && setEditing(item)} onDelete={() => setDeleteTarget(item)} />
+                                        onEdit={() => !item.broken && setEditing(item)} onDelete={() => setDeleteTarget(item)}
+                                        onShare={() => !item.broken && setShareModalItem(item)} />
                                 </td>
                             </motion.tr>
                         ))}
@@ -891,7 +1164,8 @@ export default function PasswordVaultPage() {
                         </div>
                         <div className="ml-4">
                             <ItemActions theme={theme} item={item} onCopy={copy} copiedKey={copiedKey}
-                                onEdit={() => !item.broken && setEditing(item)} onDelete={() => setDeleteTarget(item)} />
+                                onEdit={() => !item.broken && setEditing(item)} onDelete={() => setDeleteTarget(item)}
+                                onShare={() => !item.broken && setShareModalItem(item)} />
                         </div>
                     </div>
                 </motion.div>
@@ -948,6 +1222,51 @@ export default function PasswordVaultPage() {
 
                 {phase === 'unlocked' && (
                     <>
+                        {/* Mine / Shared tabs */}
+                        <div className="flex items-center gap-2">
+                            {[
+                                { key: 'mine', label: 'My Locker', Icon: LockKeyhole, count: items.length },
+                                { key: 'shared', label: 'Shared with Me', Icon: Inbox, count: sharedWithMe.length },
+                            ].map((tab) => (
+                                <button key={tab.key} onClick={() => setActiveTab(tab.key)}
+                                    className="flex items-center gap-2"
+                                    style={{
+                                        padding: '8px 14px', borderRadius: 4, cursor: 'pointer',
+                                        background: activeTab === tab.key ? ORG : bg2,
+                                        color: activeTab === tab.key ? '#fff' : textC,
+                                        border: `1px solid ${activeTab === tab.key ? ORG : border}`,
+                                        ...bc(12, 700),
+                                    }}>
+                                    <tab.Icon className="w-3.5 h-3.5" /> {tab.label}
+                                    {tab.count > 0 && (
+                                        <span style={{
+                                            padding: '1px 6px', borderRadius: 10, fontSize: 10, fontWeight: 700,
+                                            background: activeTab === tab.key ? 'rgba(255,255,255,.25)' : 'rgba(232,98,26,.15)',
+                                            color: activeTab === tab.key ? '#fff' : ORG,
+                                        }}>{tab.count}</span>
+                                    )}
+                                </button>
+                            ))}
+                        </div>
+
+                        {activeTab === 'shared' ? (
+                            sharedWithMe.length === 0 ? (
+                                <div style={{ background: bg2, border: `1px solid ${border}`, borderRadius: 4, padding: 48, textAlign: 'center' }}>
+                                    <Inbox style={{ width: 48, height: 48, margin: '0 auto 16px', color: text3 }} />
+                                    <p style={{ fontSize: 16, fontWeight: 600, color: textC, marginBottom: 8 }}>Nothing Shared With You Yet</p>
+                                    <p style={{ fontSize: 12, color: text2 }}>Items other admins share with you will show up here, encrypted end-to-end.</p>
+                                </div>
+                            ) : (
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    {sharedWithMe.map((share) => (
+                                        <SharedItemCard key={share.id} theme={theme} share={share} copiedKey={copiedKey}
+                                            adminName={adminNames[share.fromAdminId] || 'Unknown admin'}
+                                            onCopy={copy} onSave={() => saveSharedCopy(share)} saving={savingSharedId === share.id} />
+                                    ))}
+                                </div>
+                            )
+                        ) : (
+                        <>
                         {/* Filter cards */}
                         <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                             {filterCards.map((card, index) => (
@@ -1102,6 +1421,8 @@ export default function PasswordVaultPage() {
                                 </div>
                             </div>
                         )}
+                        </>
+                        )}
 
                         <p style={{ fontSize: 12, color: text2, marginTop: 4 }}>
                             Locks automatically after 5 minutes of inactivity. Copied secrets are cleared from the clipboard after 30 seconds.
@@ -1123,7 +1444,7 @@ export default function PasswordVaultPage() {
                             onClose={() => setEditing(null)} onSave={saveItem} />
                     )}
                     {showChangeMaster && (
-                        <ChangeMasterModal theme={theme} status={status} encryptedDek={encryptedDekRef.current}
+                        <ChangeMasterModal theme={theme} status={status} encryptedDek={encryptedDekRef.current} privateKey={privateKeyRef.current}
                             onClose={() => setShowChangeMaster(false)}
                             onChanged={({ encryptedDek, status: s }) => {
                                 encryptedDekRef.current = encryptedDek;
@@ -1131,6 +1452,13 @@ export default function PasswordVaultPage() {
                                 setShowChangeMaster(false);
                                 showOperationStatus('success', 'Master password changed successfully');
                             }} />
+                    )}
+                    {shareModalItem && (
+                        <ShareModal theme={theme} item={shareModalItem} directory={adminDirectory} adminNames={adminNames}
+                            existingShares={sentShares.filter((s) => s.fromItemId === shareModalItem.id)}
+                            onClose={() => setShareModalItem(null)}
+                            onShare={shareWithAdmin}
+                            onRevoke={revokeShare} />
                     )}
                 </AnimatePresence>
 

@@ -3,7 +3,6 @@ import { ChatController } from './chat.controller';
 import { ChatService } from './chat.service';
 import { ChatGateway } from './chat.gateway';
 import { CacheService } from './cache.service';
-import { PrismaModule } from '../../prisma/prisma.module';
 import { CloudinaryService } from 'src/global/cloudinary/cloudinary.service';
 import { JwtModule } from '@nestjs/jwt';
 import { ChatAuthGuard } from 'src/guards/chatAuth.guard';
@@ -13,7 +12,6 @@ import { PushNotificationsModule } from '../push-notification/push-notification.
 
 @Module({
     imports: [
-        PrismaModule,
         NotificationModule,
         CallModule,
         PushNotificationsModule,

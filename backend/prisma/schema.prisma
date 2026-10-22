@@ -14,15 +14,15 @@ datasource db {
 }
 
 model Call {
-  id             String    @id @default(cuid())
+  id             String       @id @default(cuid())
   conversationId Int
   callerId       String
-  callerType     String    // ADMIN | USER
-  callType       String    // audio | video
-  status         String    // ringing | active | ended | missed | declined
+  callerType     String // ADMIN | USER
+  callType       String // audio | video
+  status         String // ringing | active | ended | missed | declined
   startedAt      DateTime?
   endedAt        DateTime?
-  createdAt      DateTime  @default(now())
+  createdAt      DateTime     @default(now())
   conversation   Conversation @relation(fields: [conversationId], references: [id])
 
   @@map("calls")
@@ -58,8 +58,8 @@ model Admin {
   identityCard String?
 
   // Chat online status tracking
-  isOnline     Boolean?  @default(false)
-  lastSeen     DateTime? @map("last_seen") @db.Timestamp(0)
+  isOnline Boolean?  @default(false)
+  lastSeen DateTime? @map("last_seen") @db.Timestamp(0)
 
   // Push notification subscription
   subscription Json? // stores the push subscription object (endpoint + keys)
@@ -72,13 +72,13 @@ model Admin {
   expenses Expense[]
   report   Report[]
 
-  research Research[]
-  meetings Meeting[]
+  research               Research[]
+  meetings               Meeting[]
   internshipApplications InternshipApplication[]
-  weeklyGoals WeeklyGoal[]
-  demoRequests DemoRequest[]
-  salaries Salary[]
-  calendarEvents CalendarEvent[]
+  weeklyGoals            WeeklyGoal[]
+  demoRequests           DemoRequest[]
+  salaries               Salary[]
+  calendarEvents         CalendarEvent[]
 
   // Permission relation
   permissions AdminPermission[]
@@ -89,16 +89,14 @@ model Admin {
   @@map("Admin")
 }
 
-
-
 model Notification {
-  id          String   @id @default(cuid())
-  recipients  Json     // [{id: string, type: "ADMIN" | "USER", read: false, link: string | null}]
-  senderId    String?
-  senderType  SenderType?
-  title       String
-  message     String
-  createdAt   DateTime @default(now())
+  id         String      @id @default(cuid())
+  recipients Json // [{id: string, type: "ADMIN" | "USER", read: false, link: string | null}]
+  senderId   String?
+  senderType SenderType?
+  title      String
+  message    String
+  createdAt  DateTime    @default(now())
 
   @@map("Notification")
 }
@@ -128,26 +126,22 @@ enum UserType {
   USER
 }
 
-
-
 model User {
-  id        String    @id @default(uuid())
-  name      String    @db.VarChar(255)
-  email     String    @unique @db.VarChar(255)
-  password  String    @db.VarChar(255)
-  avatar    String?   @db.VarChar(500)
-  initial   String?   @db.VarChar(5)
-  phone     String?   @db.VarChar(50)
-  status    UserStatus @default(ACTIVE)
-  role      UserRole   @default(USER)
+  id           String        @id @default(uuid())
+  name         String        @db.VarChar(255)
+  email        String        @unique @db.VarChar(255)
+  password     String        @db.VarChar(255)
+  avatar       String?       @db.VarChar(500)
+  initial      String?       @db.VarChar(5)
+  phone        String?       @db.VarChar(50)
+  status       UserStatus    @default(ACTIVE)
+  role         UserRole      @default(USER)
   employeeType EmployeeType?
-  lastSeen  DateTime? @map("last_seen") @db.Timestamp(0)
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
-  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  lastSeen     DateTime?     @map("last_seen") @db.Timestamp(0)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt    DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
 
-  isOnline     Boolean?  @default(false)
-
-
+  isOnline Boolean? @default(false)
 
   @@map("users")
 }
@@ -172,12 +166,11 @@ enum EmployeeType {
   PART_TIME
 }
 
-
 model Research {
-  id              String   @id @default(cuid())
-  title           String
-  slug            String   @unique
-  description     String?
+  id          String  @id @default(cuid())
+  title       String
+  slug        String  @unique
+  description String?
 
   // Research content sections
   problem         Json? // problem statement [{ title, description }]
@@ -188,25 +181,26 @@ model Research {
   recommendations Json?
 
   // Classification
-  type            ResearchType
-  status          ResearchStatus @default(DRAFT)
+  type   ResearchType
+  status ResearchStatus @default(DRAFT)
 
-  startDate       DateTime?
-  endDate         DateTime?
+  startDate DateTime?
+  endDate   DateTime?
 
   // Ownership
-  ownerId         String
-  owner           Admin    @relation(fields: [ownerId], references: [id])
+  ownerId String
+  owner   Admin  @relation(fields: [ownerId], references: [id])
 
   // Versioning / summary
-  summary         String? // short plain-text summary
+  summary String? // short plain-text summary
 
   // Supporting files [{ filename, url, size }]
-  attachments     Json?
+  attachments Json?
 
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
+
 enum ResearchStatus {
   DRAFT
   IN_PROGRESS
@@ -223,28 +217,26 @@ enum ResearchType {
   OTHER
 }
 
-
-
 model Meeting {
-  id          String   @id @default(cuid())
+  id          String  @id @default(cuid())
   title       String
-  description String?  @db.LongText
+  description String? @db.LongText
 
-  startTime   DateTime
-  endTime     DateTime?
+  startTime DateTime
+  endTime   DateTime?
 
-  status      MeetingStatus @default(SCHEDULED)
+  status MeetingStatus @default(SCHEDULED)
 
   location    String?
   meetingLink String?
 
   // JSON sections
-  participants Json? 
+  participants Json?
   // [
   //   { "adminId": "id", email:'john@gmail.com' ,"name": "John", "attended": true }
   // ]
 
-  keyPoints   Json?
+  keyPoints Json?
   // [
   //   { "title": "Database Issue", "notes": "...", }
   // ]
@@ -260,10 +252,10 @@ model Meeting {
   // ]
 
   createdById String
-  createdBy   Admin @relation(fields: [createdById], references: [id])
+  createdBy   Admin  @relation(fields: [createdById], references: [id])
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 enum MeetingStatus {
@@ -274,58 +266,57 @@ enum MeetingStatus {
 }
 
 model InternshipApplication {
-  id             String   @id @default(cuid())
+  id String @id @default(cuid())
 
   // Applicant info
-  fullName       String
-  email          String
-  phone          String?
-  institution    String?
-  fieldOfStudy   String?
-  level          String?
+  fullName     String
+  email        String
+  phone        String?
+  institution  String?
+  fieldOfStudy String?
+  level        String?
 
   // Location / address (useful for filtering locals)
-  country        String?
-  city           String?
+  country String?
+  city    String?
 
   // Internship details
-  internshipType InternshipType
-  period         InternshipPeriod?
-  preferredStart DateTime?
-  preferredEnd   DateTime?
+  internshipType      InternshipType
+  period              InternshipPeriod?
+  preferredStart      DateTime?
+  preferredEnd        DateTime?
   internshipStartDate DateTime?
 
   // Motivation & skills
-  coverLetter    String?   @db.Text
-  skills         Json?     // ["JavaScript", "Figma", "NestJS"]
+  coverLetter String? @db.Text
+  skills      Json? // ["JavaScript", "Figma", "NestJS"]
 
   // Links & documents
-  cvUrl          String?
-  portfolioUrl   String?
-  githubUrl      String?
-  linkedinUrl    String?
+  cvUrl        String?
+  portfolioUrl String?
+  githubUrl    String?
+  linkedinUrl  String?
 
   // Internal scoring (very useful during review)
-  score          Int?      // e.g. reviewer gives 1–10
+  score Int? // e.g. reviewer gives 1–10
 
   // Status
-  status         InternshipStatus @default(PENDING)
+  status           InternshipStatus            @default(PENDING)
   employmentStatus InternshipEmploymentStatus?
 
   // Internal review
-  reviewedById   String?
-  reviewedBy     Admin?    @relation(fields: [reviewedById], references: [id])
-  reviewNotes    String?   @db.Text
-  reviewedAt     DateTime?
+  reviewedById String?
+  reviewedBy   Admin?    @relation(fields: [reviewedById], references: [id])
+  reviewNotes  String?   @db.Text
+  reviewedAt   DateTime?
 
   // Flags
-  isShortlisted  Boolean   @default(false)
-  isContacted    Boolean   @default(false)
+  isShortlisted Boolean @default(false)
+  isContacted   Boolean @default(false)
 
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
-
 
 enum InternshipStatus {
   PENDING
@@ -358,17 +349,16 @@ enum InternshipPeriod {
 }
 
 model HostedWebsite {
-  id          String   @id @default(cuid())
+  id          String  @id @default(cuid())
   name        String
-  domain      String   @unique
+  domain      String  @unique
   description String?
 
-  status      WebsiteStatus @default(ACTIVE)
+  status WebsiteStatus @default(ACTIVE)
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
-
 
 enum WebsiteStatus {
   ACTIVE
@@ -376,34 +366,34 @@ enum WebsiteStatus {
   EXPIRED
 }
 
-
 model WeeklyGoal {
-  id          String   @id @default(cuid())
+  id String @id @default(cuid())
 
   title       String
   description String?
 
   // Week identification
-  weekStart   DateTime
-  weekEnd     DateTime
+  weekStart DateTime
+  weekEnd   DateTime
 
   // Progress
-  status      WeeklyGoalStatus @default(PENDING)
-  progress    Int @default(0) // 0–100%
+  status   WeeklyGoalStatus @default(PENDING)
+  progress Int              @default(0) // 0–100%
 
   // Ownership
-  ownerId     String
-  owner       Admin @relation(fields: [ownerId], references: [id])
+  ownerId String
+  owner   Admin  @relation(fields: [ownerId], references: [id])
 
   // Weekly tasks
-  tasks       Json? // [{ title, description, done }]
+  tasks Json? // [{ title, description, done }]
 
   // End-of-week reflection
-  reviewNotes String?  @db.LongText // [{adminId:"id",name:'serge',notes:"...."}]
+  reviewNotes String? @db.LongText // [{adminId:"id",name:'serge',notes:"...."}]
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
+
 enum WeeklyGoalStatus {
   PENDING
   IN_PROGRESS
@@ -412,38 +402,38 @@ enum WeeklyGoalStatus {
 }
 
 model DemoRequest {
-  id            String   @id @default(cuid())
+  id String @id @default(cuid())
 
   // User requesting the demo
-  fullName      String
-  email         String
-  phone         String?
+  fullName String
+  email    String
+  phone    String?
 
-  companyName   String?
-  message       String? // what they want to see in the demo
+  companyName String?
+  message     String? // what they want to see in the demo
 
   // What demo they want
-  product       String? // e.g. "Inventory System", "Booking Platform"
-  demoType      DemoType
+  product  String? // e.g. "Inventory System", "Booking Platform"
+  demoType DemoType
 
   // Preferred schedule
   preferredDate DateTime?
   preferredTime String? // e.g. "Morning", "14:00–16:00"
 
   // Request lifecycle
-  status        DemoRequestStatus @default(PENDING)
+  status DemoRequestStatus @default(PENDING)
 
   // Internal handling
-  assignedToId  String?
-  assignedTo    Admin?  @relation(fields: [assignedToId], references: [id])
+  assignedToId String?
+  assignedTo   Admin?  @relation(fields: [assignedToId], references: [id])
 
-  scheduledAt   DateTime? // actual demo date
-  meetingLink   String?
+  scheduledAt DateTime? // actual demo date
+  meetingLink String?
 
   internalNotes String?
 
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 enum DemoRequestStatus {
@@ -460,23 +450,21 @@ enum DemoType {
   CUSTOM
 }
 
-
-
 // ============================================
 // CHAT MODELS
 // ============================================
 
 model Conversation {
-  id        Int   @id @default(autoincrement())
-  name      String?  @db.VarChar(255)
-  avatar    String?  @db.VarChar(500)
-  initial   String?  @db.VarChar(5)
-  isGroup   Boolean  @default(false) @map("is_group")
-  
+  id      Int     @id @default(autoincrement())
+  name    String? @db.VarChar(255)
+  avatar  String? @db.VarChar(500)
+  initial String? @db.VarChar(5)
+  isGroup Boolean @default(false) @map("is_group")
+
   // Polymorphic creator - can be Admin or User (NO FK constraint)
-  createdBy     String           @map("created_by")
-  createdByType ParticipantType  @map("created_by_type")
-  
+  createdBy     String          @map("created_by")
+  createdByType ParticipantType @map("created_by_type")
+
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
 
@@ -492,17 +480,17 @@ model Conversation {
 }
 
 model ConversationParticipant {
-  id             Int          @id @default(autoincrement())
-  conversationId Int          @map("conversation_id")
-  
+  id             Int @id @default(autoincrement())
+  conversationId Int @map("conversation_id")
+
   // Polymorphic participant - can be Admin or User (NO FK constraint)
   participantId   String          @map("participant_id")
   participantType ParticipantType @map("participant_type")
-  
+
   role              Role      @default(member)
   joinedAt          DateTime  @default(now()) @map("joined_at") @db.Timestamp(0)
   leftAt            DateTime? @map("left_at") @db.Timestamp(0)
-  lastReadMessageId Int?   @map("last_read_message_id")
+  lastReadMessageId Int?      @map("last_read_message_id")
 
   // Relations
   conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -517,17 +505,17 @@ model ConversationParticipant {
 }
 
 model Message {
-  id               Int      @id @default(autoincrement())
-  conversationId   Int      @map("conversation_id")
-  
+  id             Int @id @default(autoincrement())
+  conversationId Int @map("conversation_id")
+
   // Polymorphic sender - can be Admin or User (NO FK constraint)
-  senderId         String          @map("sender_id")
-  senderType       ParticipantType @map("sender_type")
-  
+  senderId   String          @map("sender_id")
+  senderType ParticipantType @map("sender_type")
+
   type             MessageType @default(text)
   content          String?     @db.Text
-  callData         Json?       // { callId, callType, status, duration, startedAt, endedAt }
-  replyToMessageId Int?     @map("reply_to_message_id")
+  callData         Json? // { callId, callType, status, duration, startedAt, endedAt }
+  replyToMessageId Int?        @map("reply_to_message_id")
   edited           Boolean     @default(false)
   isForwarded      Boolean     @default(false) @map("is_forwarded")
   timestamp        DateTime    @default(now()) @db.Timestamp(0)
@@ -553,8 +541,8 @@ model Message {
 }
 
 model MessageImage {
-  id         Int   @id @default(autoincrement())
-  messageId  Int   @map("message_id")
+  id         Int      @id @default(autoincrement())
+  messageId  Int      @map("message_id")
   imageUrl   String   @map("image_url") @db.VarChar(500)
   imageOrder Int      @default(0) @map("image_order")
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamp(0)
@@ -566,8 +554,8 @@ model MessageImage {
 }
 
 model MessageFile {
-  id        Int   @id @default(autoincrement())
-  messageId Int   @map("message_id")
+  id        Int      @id @default(autoincrement())
+  messageId Int      @map("message_id")
   fileName  String   @map("file_name") @db.VarChar(255)
   fileSize  String?  @map("file_size") @db.VarChar(50)
   fileUrl   String   @map("file_url") @db.VarChar(500)
@@ -582,13 +570,13 @@ model MessageFile {
 }
 
 model MessageReader {
-  id         Int          @id @default(autoincrement())
-  messageId  Int          @map("message_id")
-  
+  id        Int @id @default(autoincrement())
+  messageId Int @map("message_id")
+
   // Polymorphic reader - can be Admin or User (NO FK constraint)
   readerId   String          @map("reader_id")
   readerType ParticipantType @map("reader_type")
-  
+
   readAt DateTime @default(now()) @map("read_at") @db.Timestamp(0)
 
   // Relations
@@ -602,16 +590,16 @@ model MessageReader {
 }
 
 model Contact {
-  id            Int          @id @default(autoincrement())
-  
+  id Int @id @default(autoincrement())
+
   // Polymorphic owner - can be Admin or User (NO FK constraint)
-  ownerId       String          @map("owner_id")
-  ownerType     ParticipantType @map("owner_type")
-  
+  ownerId   String          @map("owner_id")
+  ownerType ParticipantType @map("owner_type")
+
   // Polymorphic contact - can be Admin or User (NO FK constraint)
-  contactId     String          @map("contact_id")
-  contactType   ParticipantType @map("contact_type")
-  
+  contactId   String          @map("contact_id")
+  contactType ParticipantType @map("contact_type")
+
   nickname  String?  @db.VarChar(255)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
 
@@ -647,89 +635,87 @@ enum ParticipantType {
   USER
 }
 
-
 model Expense {
-  id          String   @id @default(uuid())
+  id          String             @id @default(uuid())
   title       String
   amount      Float
-  status      ExpenseStatus @default(PENDING)
+  status      ExpenseStatus      @default(PENDING)
   description String?
-  reason String?
+  reason      String?
   usageStatus ExpenseUsageStatus @default(PLANNED) // USED = already spent, PLANNED = requested to spend later
   usageDate   DateTime? // when it was spent (USED) or when it is planned to be spent (PLANNED)
   receiptUrl  String? // optional receipt, only for USED expenses
   adminId     String
-  createdAt   DateTime @default(now())
-  admin    Admin    @relation(fields: [adminId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-    @@map("Expense")
+  createdAt   DateTime           @default(now())
+  admin       Admin              @relation(fields: [adminId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@map("Expense")
 }
 
-enum ExpenseStatus{
-    PENDING
-    APPROVED
-    REJECTED
-    COMPLETED
+enum ExpenseStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  COMPLETED
 }
 
 enum ExpenseUsageStatus {
-    USED
-    PLANNED
+  USED
+  PLANNED
 }
 
 // Personal schedule entries; a reminder notification is sent at remindAt
 model CalendarEvent {
-  id              String   @id @default(cuid())
+  id              String    @id @default(cuid())
   title           String
-  description     String?  @db.Text
+  description     String?   @db.Text
   startTime       DateTime
   endTime         DateTime?
-  reminderMinutes Int      @default(0) // how many minutes before startTime to notify
+  reminderMinutes Int       @default(0) // how many minutes before startTime to notify
   remindAt        DateTime // startTime - reminderMinutes
-  notified        Boolean  @default(false)
+  notified        Boolean   @default(false)
   color           String?
   adminId         String
-  admin           Admin    @relation(fields: [adminId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  admin           Admin     @relation(fields: [adminId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   @@index([notified, remindAt])
   @@index([adminId, startTime])
   @@map("CalendarEvent")
 }
 
-
 model Salary {
-  id              String       @id @default(uuid())
+  id String @id @default(uuid())
 
   // Pay period
-  month           Int          // 1–12
-  year            Int          // e.g. 2026
+  month Int // 1–12
+  year  Int // e.g. 2026
 
   // Amounts
-  amount          Float        // requested salary amount
-  bonus           Float        @default(0)
-  deduction       Float        @default(0)
-  netAmount       Float        // amount + bonus - deduction (computed in service)
+  amount    Float // requested salary amount
+  bonus     Float @default(0)
+  deduction Float @default(0)
+  netAmount Float // amount + bonus - deduction (computed in service)
 
   // Request details
-  reason          String?      @db.Text
-  status          SalaryStatus @default(PENDING)
+  reason String?      @db.Text
+  status SalaryStatus @default(PENDING)
 
   // Who is requesting (the employee)
-  adminId         String
-  admin           Admin        @relation(fields: [adminId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  adminId String
+  admin   Admin  @relation(fields: [adminId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   // Who approved/rejected
   processedById   String?
   processedAt     DateTime?
-  rejectionReason String?      @db.Text
+  rejectionReason String?   @db.Text
 
-  paidAt          DateTime?
+  paidAt DateTime?
 
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  
   @@map("Salary")
 }
 
@@ -740,40 +726,40 @@ enum SalaryStatus {
   PAID
 }
 
+model Report {
+  id        String        @id @default(uuid())
+  title     String
+  content   Json?
+  reportUrl String?
+  publicId  String?
+  createdAt DateTime
+  adminId   String
+  admin     Admin         @relation(fields: [adminId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  replies   ReplyReport[]
 
-model Report{
-  id         String   @id @default(uuid())
-  title       String
-  content     Json?
-  reportUrl   String?
-  publicId    String?
-  createdAt   DateTime 
-  adminId    String
-  admin   Admin    @relation(fields: [adminId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-   replies    ReplyReport[] 
-     @@map("Report")
+  @@map("Report")
 }
 
 model ReplyReport {
-  id           String   @id @default(uuid())
-  content      String
+  id      String @id @default(uuid())
+  content String
 
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   // Foreign keys
-  reportId     String
-  report       Report   @relation(fields: [reportId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  reportId String
+  report   Report @relation(fields: [reportId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
-  adminId      String
-  admin        Admin    @relation(fields: [adminId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  adminId String
+  admin   Admin  @relation(fields: [adminId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   // Snapshot of the replier's name at the time the reply was posted, so
   // rendering a reply never needs to join/fetch Admin just to show who wrote it.
-  replyName    String?
-    @@map("ReplyReport")
-}
+  replyName String?
 
+  @@map("ReplyReport")
+}
 
 model Permission {
   id          String            @id @default(cuid())
@@ -816,29 +802,35 @@ model ImportSnapshot {
   @@map("ImportSnapshot")
 }
 
-
 // ─── Password Locker (zero-knowledge vault) ─────────────────────────────
 // Everything secret is encrypted in the browser (AES-256-GCM, key derived
 // from the admin's master password with Argon2id) and then wrapped a second
 // time on the server with VAULT_SERVER_KEY before it reaches this table.
 // The server never sees the master password or any plaintext secret.
 model VaultAccount {
-  id             String      @id @default(uuid())
-  adminId        String      @unique
-  kdfSalt        String      // base64, public salt for the client-side KDF
-  kdfParams      Json        // { alg: "argon2id", memoryKiB, iterations, parallelism }
-  authSalt       String      // base64, server-side salt for authHash
-  authHash       String      // scrypt(authKey) - proves knowledge of master password
-  encryptedDek   String      @db.Text // data key, client-wrapped then server-wrapped
-  sessionVersion Int         @default(0) // bump to revoke every open vault session
-  failedAttempts Int         @default(0)
-  lockedUntil    DateTime?
-  lastUnlockedAt DateTime?
-  createdAt      DateTime    @default(now())
-  updatedAt      DateTime    @updatedAt
+  id                  String    @id @default(uuid())
+  adminId             String    @unique
+  kdfSalt             String // base64, public salt for the client-side KDF
+  kdfParams           Json // { alg: "argon2id", memoryKiB, iterations, parallelism }
+  authSalt            String // base64, server-side salt for authHash
+  authHash            String // scrypt(authKey) - proves knowledge of master password
+  encryptedDek        String    @db.Text // data key, client-wrapped then server-wrapped
+  // Sharing keypair (ECDH P-256). publicKey is not secret. The private key is
+  // wrapped by the admin's own KEK, then server-wrapped, same as encryptedDek.
+  // Nullable: vaults created before sharing existed backfill it via /vault/keypair.
+  publicKey           String?   @db.Text
+  encryptedPrivateKey String?   @db.Text
+  sessionVersion      Int       @default(0) // bump to revoke every open vault session
+  failedAttempts      Int       @default(0)
+  lockedUntil         DateTime?
+  lastUnlockedAt      DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
-  admin Admin       @relation(fields: [adminId], references: [id], onDelete: Cascade)
-  items VaultItem[]
+  admin          Admin             @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  items          VaultItem[]
+  sharesSent     VaultSharedItem[] @relation("VaultSharesSent")
+  sharesReceived VaultSharedItem[] @relation("VaultSharesReceived")
 
   @@map("VaultAccount")
 }
@@ -854,4 +846,25 @@ model VaultItem {
 
   @@index([vaultId])
   @@map("VaultItem")
+}
+
+// One recipient's copy of one shared secret: an independent snapshot, not a
+// live link. Encrypted end-to-end with the recipient's public key (ephemeral
+// ECDH + AES-256-GCM) before the server's own wrap layer is added, so the
+// server can never read a shared item either.
+model VaultSharedItem {
+  id                 String   @id @default(uuid())
+  fromVaultId        String
+  toVaultId          String
+  fromItemId         String? // sender's own item id, for their "who did I share this with" view only
+  ephemeralPublicKey String   @db.Text // not secret: the one-time sender key used for this share
+  payload            String   @db.LongText // client ciphertext, server-wrapped
+  createdAt          DateTime @default(now())
+
+  fromVault VaultAccount @relation("VaultSharesSent", fields: [fromVaultId], references: [id], onDelete: Cascade)
+  toVault   VaultAccount @relation("VaultSharesReceived", fields: [toVaultId], references: [id], onDelete: Cascade)
+
+  @@index([toVaultId])
+  @@index([fromVaultId, fromItemId])
+  @@map("VaultSharedItem")
 }
