@@ -6,12 +6,13 @@ import { ORG, TEAL, bb, bc, ba } from "../utils/homeConstants";
 
 import Image1 from "../assets/mihi.jpg";
 import Image2 from "../assets/honore.jpg";
-import Image3 from "../assets/serge.png";
+import Image3 from "../assets/serge.jpg";
 import Image4 from "../assets/sadiki.jpg";
 import Image5 from "../assets/kibasha.jpeg";
 import Image6 from "../assets/niyigena.jpeg";
 import Image7 from "../assets/fabrice.jpg";
 import Image8 from "../assets/david.jpeg";
+import Image9 from "../assets/rugambwa.png";
 
 const TEAM = [
   {
@@ -21,6 +22,7 @@ const TEAM = [
     dept: "Leadership",
     image: Image4,
   },
+  /* Temporarily removed at request — Mihigo Prince Jordan, Visionary Leader.
   {
     id: 2,
     name: "Mihigo Prince Jordan",
@@ -28,6 +30,7 @@ const TEAM = [
     dept: "Leadership",
     image: Image1,
   },
+  */
   {
     id: 5,
     name: "Kibasha Nsinzi Francois",
@@ -70,12 +73,20 @@ const TEAM = [
     dept: "Engineering",
     image: Image8,
   },
+  {
+    id: 9,
+    name: "Rugambwa Alian",
+    position: "Marketing",
+    dept: "Marketing",
+    image: Image9,
+  },
 ];
 
 const DEPT_COLORS = {
   Leadership: ORG,
   Engineering: TEAL,
   Design: "#7c3aed",
+  Marketing: "#ec4899",
 };
 
 /* ── Scroll-reveal hook ─────────────────────────────────── */
@@ -243,6 +254,7 @@ export default function TeamPage() {
   const leadership  = TEAM.filter((m) => m.dept === "Leadership");
   const engineering = TEAM.filter((m) => m.dept === "Engineering");
   const design      = TEAM.filter((m) => m.dept === "Design");
+  const marketing   = TEAM.filter((m) => m.dept === "Marketing");
 
   return (
     <div style={{ background: bg }}>
@@ -399,6 +411,25 @@ export default function TeamPage() {
           />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-0.5 mt-10">
             {design.map((m, i) => (
+              <MemberCard key={m.id} member={m} index={i} isDark={isDark} />
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* ── MARKETING ────────────────────────────────────── */}
+      <div style={{ background: bg2 }}>
+        <div className="max-w-[1200px] mx-auto px-5 sm:px-10 lg:px-20 py-16 lg:py-24">
+          <SectionHeading
+            label="Marketing"
+            title="STORYTELLERS &"
+            accent="GROWTH DRIVERS"
+            color="#ec4899"
+            textC={textC}
+            text3={text3}
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-0.5 mt-10">
+            {marketing.map((m, i) => (
               <MemberCard key={m.id} member={m} index={i} isDark={isDark} />
             ))}
           </div>
