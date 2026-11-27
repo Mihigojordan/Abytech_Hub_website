@@ -28,6 +28,7 @@ import { AbydashIntegrationModule } from './modules/abydash-integration/abydash-
 import { VaultModule } from './modules/password-vault/vault.module';
 import { CalendarModule } from './modules/calendar-management/calendar.module';
 import { AiInsightsModule } from './modules/ai-insights/ai-insights.module';
+import { SalesInternModule } from './modules/sales-intern-management/sales-intern.module';
 
 @Module({
   imports: [
@@ -56,6 +57,7 @@ import { AiInsightsModule } from './modules/ai-insights/ai-insights.module';
     VaultModule,
     CalendarModule,
     AiInsightsModule,
+    SalesInternModule,
   ],
   controllers: [AppController],
 })

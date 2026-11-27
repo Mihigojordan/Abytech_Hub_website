@@ -79,6 +79,7 @@ model Admin {
   demoRequests           DemoRequest[]
   salaries               Salary[]
   calendarEvents         CalendarEvent[]
+  salesInternEvaluations SalesInternEvaluation[]
 
   // Permission relation
   permissions AdminPermission[]
@@ -867,4 +868,122 @@ model VaultSharedItem {
   @@index([toVaultId])
   @@index([fromVaultId, fromItemId])
   @@map("VaultSharedItem")
+}
+
+// ─── Sales Intern Reporting ────────────────────────────────────────────────
+// Replaces the "Digital Factory SaaS Sales Intern Reporting Workbook": one
+// evaluation per intern per reporting period (its "Weekly Dashboard" +
+// "Final Evaluation" tabs), with daily activity, leads and pipeline as child
+// records (its "Daily Activity", "Lead Register" and "Sales Pipeline" tabs).
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  NOT_INTERESTED
+  CONVERTED
+}
+
+enum SalesStage {
+  PROSPECTING
+  CONTACTED
+  NEGOTIATION
+  SIGNED
+  LOST
+}
+
+model SalesInternEvaluation {
+  id             String   @id @default(uuid())
+  internName     String
+  supervisorName String?
+  periodStart    DateTime
+  periodEnd      DateTime
+
+  // Weekly targets — default to the workbook's values, editable per record
+  targetQualifiedLeads   Int @default(20)
+  targetSignedContracts  Int @default(2)
+  targetBusinessContacts Int @default(50)
+  targetProductDemos     Int @default(10)
+
+  // Final evaluation (supervisor scoring) — all optional until scored
+  productKnowledgeScore    Int? // out of 3
+  leadGenScore             Int? // out of 3
+  salesConversionScore     Int? // out of 4
+  evaluationDate           DateTime?
+  evaluationComments       String?   @db.Text
+  supervisorRecommendation String?   @db.Text
+
+  createdByAdminId String
+  createdByAdmin   Admin  @relation(fields: [createdByAdminId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  dailyActivities DailyActivityLog[]
+  leads           SalesLead[]
+  pipeline        SalesPipelineEntry[]
+
+  @@index([createdByAdminId])
+  @@map("SalesInternEvaluation")
+}
+
+model DailyActivityLog {
+  id                  String   @id @default(uuid())
+  evaluationId        String
+  date                DateTime
+  businessesContacted Int      @default(0)
+  qualifiedLeads      Int      @default(0)
+  productDemos        Int      @default(0)
+  followUps           Int      @default(0)
+  contractsSigned     Int      @default(0)
+  salesValue          Float    @default(0) // RWF
+  notes               String?  @db.Text
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  evaluation SalesInternEvaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+
+  @@index([evaluationId])
+  @@map("DailyActivityLog")
+}
+
+model SalesLead {
+  id              String     @id @default(uuid())
+  evaluationId    String
+  businessName    String
+  contactPerson   String?
+  contactInfo     String? // phone / email
+  businessType    String?
+  opportunity     String?    @db.Text // need / opportunity
+  isDecisionMaker Boolean?
+  nextAction      String?    @db.Text
+  nextActionDate  DateTime?
+  status          LeadStatus @default(NEW)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  evaluation SalesInternEvaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+
+  @@index([evaluationId])
+  @@map("SalesLead")
+}
+
+model SalesPipelineEntry {
+  id                String     @id @default(uuid())
+  evaluationId      String
+  businessName      String
+  contactPerson     String?
+  contactInfo       String?
+  productPackage    String?
+  potentialValue    Float      @default(0) // RWF
+  stage             SalesStage @default(PROSPECTING)
+  expectedCloseDate DateTime?
+  notes             String?    @db.Text
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  evaluation SalesInternEvaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+
+  @@index([evaluationId])
+  @@map("SalesPipelineEntry")
 }

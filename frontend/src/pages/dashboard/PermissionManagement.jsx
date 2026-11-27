@@ -66,6 +66,7 @@ const AVAILABLE_PERMISSIONS = [
     { id: 'expense_management',    label: 'Expense Management',         locked: false },
     { id: 'salary_management',     label: 'Salary Management',          locked: false },
     { id: 'employee_management',   label: 'Employee Management',        locked: false },
+    { id: 'sales_intern_management', label: 'Sales Intern Reporting',   locked: false, desc: 'Manage sales intern evaluations, daily activity, leads and pipeline' },
     { id: 'chat_management',       label: 'Chat Management',            locked: false },
     { id: 'meeting_management',    label: 'Meeting Management',         locked: false },
     { id: 'weekly_management',     label: 'Weekly Goals Management',    locked: false },
