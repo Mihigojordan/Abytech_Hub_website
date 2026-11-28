@@ -105,7 +105,7 @@ function EditDetailsModal({ theme, evaluation, onClose, onSave }) {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!form.internName.trim()) return setError('Intern name is required');
+    if (!form.internName.trim()) return setError('Business name is required');
     setSaving(true);
     setError('');
     try {
@@ -120,7 +120,7 @@ function EditDetailsModal({ theme, evaluation, onClose, onSave }) {
     <Modal theme={theme} title="Edit Evaluation Details" onClose={onClose}>
       <form onSubmit={submit}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Field theme={theme} label="Intern Name *"><input value={form.internName} onChange={(e) => setForm((f) => ({ ...f, internName: e.target.value }))} style={inputStyle(theme)} autoFocus /></Field>
+          <Field theme={theme} label="Business Name *"><input value={form.internName} onChange={(e) => setForm((f) => ({ ...f, internName: e.target.value }))} style={inputStyle(theme)} autoFocus /></Field>
           <Field theme={theme} label="Supervisor"><input value={form.supervisorName} onChange={(e) => setForm((f) => ({ ...f, supervisorName: e.target.value }))} style={inputStyle(theme)} /></Field>
           <Field theme={theme} label="Period Start"><input type="date" value={form.periodStart} onChange={(e) => setForm((f) => ({ ...f, periodStart: e.target.value }))} style={inputStyle(theme)} /></Field>
           <Field theme={theme} label="Period End"><input type="date" value={form.periodEnd} onChange={(e) => setForm((f) => ({ ...f, periodEnd: e.target.value }))} style={inputStyle(theme)} /></Field>

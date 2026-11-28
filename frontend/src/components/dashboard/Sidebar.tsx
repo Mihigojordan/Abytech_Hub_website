@@ -100,7 +100,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen = true, onToggle }) => {
       { id: "expense",     label: "Expense Management",         icon: ShoppingBag,   path: `${basePath}/expense`,        requiredPermission: "expense_management" },
       { id: "salary",      label: "Salary Management",          icon: Wallet,        path: `${basePath}/salary`,         requiredPermission: "salary_management" },
       { id: "employee",    label: "Employee Management",        icon: Users2,        path: `${basePath}/employee`,       requiredPermission: "employee_management" },
-      { id: "sales-interns", label: "Sales Intern Reporting",   icon: GraduationCap, path: `${basePath}/sales-interns`,  requiredPermission: "sales_intern_management" },
+      { id: "sales-interns", label: "Sales Business Reporting", icon: GraduationCap, path: `${basePath}/sales-interns`,  requiredPermission: "sales_intern_management" },
       // { id: "interns",     label: "Intern Management",          icon: GraduationCap, path: `${basePath}/interns`,        requiredPermission: "internship_management" },
       { id: "chat",        label: "Chat Management",            icon: MessageSquare, path: `${basePath}/chat`,           requiredPermission: "chat_management" },
       {

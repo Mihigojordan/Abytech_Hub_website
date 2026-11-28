@@ -81,7 +81,7 @@ export default function SalesInternManagement() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    if (!formData.internName.trim()) return setFormError('Intern name is required');
+    if (!formData.internName.trim()) return setFormError('Business name is required');
     if (!formData.periodStart || !formData.periodEnd) return setFormError('Period start and end dates are required');
     if (new Date(formData.periodEnd) < new Date(formData.periodStart)) return setFormError('Period end cannot be before period start');
     try {
@@ -133,7 +133,7 @@ export default function SalesInternManagement() {
         <div className="mx-auto px-4 sm:px-6 py-4">
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div>
-              <h1 style={{ ...bb(24, { color: ORG }) }}>Sales Intern Reporting</h1>
+              <h1 style={{ ...bb(24, { color: ORG }) }}>Sales Business Reporting</h1>
               <p style={{ fontSize: 12, color: text2, marginTop: 4 }}>
                 Track daily activity, leads, pipeline and final evaluation for every sales intern period
               </p>
@@ -198,7 +198,7 @@ export default function SalesInternManagement() {
               {evaluations.length ? 'No Matches Found' : 'No Evaluations Yet'}
             </p>
             <p style={{ fontSize: 12, color: text2 }}>
-              {evaluations.length ? 'Try a different search.' : 'Create the first sales intern evaluation period to get started.'}
+              {evaluations.length ? 'Try a different search.' : 'Create the first sales business evaluation period to get started.'}
             </p>
           </div>
         ) : (
@@ -207,7 +207,7 @@ export default function SalesInternManagement() {
               <table className="w-full text-xs">
                 <thead style={{ background: bg3 }}>
                   <tr>
-                    <th className="text-left py-2 px-3" style={bc(10, 700, { letterSpacing: 2, textTransform: 'uppercase', color: text2 })}>Intern</th>
+                    <th className="text-left py-2 px-3" style={bc(10, 700, { letterSpacing: 2, textTransform: 'uppercase', color: text2 })}>Business</th>
                     <th className="text-left py-2 px-3 hidden md:table-cell" style={bc(10, 700, { letterSpacing: 2, textTransform: 'uppercase', color: text2 })}>Supervisor</th>
                     <th className="text-left py-2 px-3 hidden lg:table-cell" style={bc(10, 700, { letterSpacing: 2, textTransform: 'uppercase', color: text2 })}>Period</th>
                     <th className="text-left py-2 px-3 hidden xl:table-cell" style={bc(10, 700, { letterSpacing: 2, textTransform: 'uppercase', color: text2 })}>Leads / Pipeline</th>
@@ -267,7 +267,7 @@ export default function SalesInternManagement() {
               <div style={{ padding: '16px 24px', background: bg3, borderBottom: `1px solid ${border}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div>
                   <h3 style={{ fontSize: 18, fontWeight: 600, color: textC }}>New Evaluation</h3>
-                  <p style={{ fontSize: 12, color: text2, marginTop: 2 }}>One period for one intern</p>
+                  <p style={{ fontSize: 12, color: text2, marginTop: 2 }}>One period for one business</p>
                 </div>
                 <button onClick={() => !saving && setShowAddModal(false)} style={{ padding: 8, borderRadius: 4, background: bg2, border: `1px solid ${border}`, color: textC, cursor: 'pointer', display: 'flex' }}>
                   <X size={16} />
@@ -276,7 +276,7 @@ export default function SalesInternManagement() {
               <form onSubmit={handleCreate} style={{ padding: 24 }}>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                   <div>
-                    <label style={labelStyle}>Intern Name *</label>
+                    <label style={labelStyle}>Business Name *</label>
                     <input value={formData.internName} onChange={(e) => setFormData((f) => ({ ...f, internName: e.target.value }))} style={inputStyle} autoFocus />
                   </div>
                   <div>
