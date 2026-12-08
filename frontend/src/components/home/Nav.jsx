@@ -12,6 +12,7 @@ const NAV_LINKS = [
   ["Training",     "#workshop"],
   ["Team",         "/team"],
   ["News",         "#news"],
+  ["Careers",      "/careers/apply"],
   ["Contact",      "/contact-us"],
 ];
 

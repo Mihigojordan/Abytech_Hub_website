@@ -22,15 +22,12 @@ class InternshipService {
         institution: data.institution,
         fieldOfStudy: data.fieldOfStudy,
         level: data.level,
-        country: data.country,
-        city: data.city,
+        address: data.address,
         internshipType: data.internshipType,
         period: data.period,
         coverLetter: data.coverLetter,
         skills: data.skills,
         portfolioUrl: data.portfolioUrl,
-        githubUrl: data.githubUrl,
-        linkedinUrl: data.linkedinUrl,
       };
 
       const response = await api.post('/internships/apply', payload);
@@ -51,7 +48,6 @@ class InternshipService {
     period = '',
     isShortlisted = '',
     isContacted = '',
-    country = '',
   } = {}) {
     try {
       const params = { page, limit };
@@ -61,12 +57,63 @@ class InternshipService {
       if (period) params.period = period;
       if (isShortlisted) params.isShortlisted = isShortlisted;
       if (isContacted) params.isContacted = isContacted;
-      if (country) params.country = country;
 
       const response = await api.get('/internships', { params });
       return response.data;
     } catch (error) {
       const msg = error.response?.data?.message || 'Failed to fetch applications';
+      throw new Error(msg);
+    }
+  }
+
+  // Get internship tracks (public, active only) — used by the apply form
+  async getTracks() {
+    try {
+      const response = await api.get('/internships/tracks');
+      return response.data;
+    } catch (error) {
+      const msg = error.response?.data?.message || 'Failed to fetch internship tracks';
+      throw new Error(msg);
+    }
+  }
+
+  // Get all internship tracks including inactive ones (admin only)
+  async getAllTracksAdmin() {
+    try {
+      const response = await api.get('/internships/tracks/all');
+      return response.data;
+    } catch (error) {
+      const msg = error.response?.data?.message || 'Failed to fetch internship tracks';
+      throw new Error(msg);
+    }
+  }
+
+  async createTrack(data) {
+    try {
+      const response = await api.post('/internships/tracks', data);
+      return response.data;
+    } catch (error) {
+      const msg = error.response?.data?.message || 'Failed to create track';
+      throw new Error(msg);
+    }
+  }
+
+  async updateTrack(id, data) {
+    try {
+      const response = await api.put(`/internships/tracks/${id}`, data);
+      return response.data;
+    } catch (error) {
+      const msg = error.response?.data?.message || 'Failed to update track';
+      throw new Error(msg);
+    }
+  }
+
+  async deleteTrack(id) {
+    try {
+      const response = await api.delete(`/internships/tracks/${id}`);
+      return response.data;
+    } catch (error) {
+      const msg = error.response?.data?.message || 'Failed to delete track';
       throw new Error(msg);
     }
   }
@@ -220,6 +267,11 @@ export default internshipService;
 export const {
   submitApplication,
   getAllApplications,
+  getTracks,
+  getAllTracksAdmin,
+  createTrack,
+  updateTrack,
+  deleteTrack,
   getShortlistedApplications,
   getApplicationStats,
   getApplicationById,

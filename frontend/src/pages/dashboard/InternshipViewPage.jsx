@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 import {
   ArrowLeft, Edit, Star, StarOff, Mail, Phone, MapPin, Calendar,
   GraduationCap, Briefcase, FileText, ExternalLink, Clock, CheckCircle,
-  XCircle, AlertCircle, UserCheck, UserX, Send, Shield, Loader2, Globe, Github, Linkedin
+  XCircle, AlertCircle, UserCheck, UserX, Send, Shield, Loader2
 } from 'lucide-react';
 import Swal from 'sweetalert2';
 import internshipService from '../../services/internshipService';
@@ -60,6 +60,14 @@ const InternshipViewPage = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [acceptLoading, setAcceptLoading] = useState(false);
   const [rejectLoading, setRejectLoading] = useState(false);
+  const [tracks, setTracks] = useState([]);
+
+  const trackLabel = (value) =>
+    tracks.find((t) => t.value === value)?.label || TYPE_CONFIG[value]?.label || value;
+
+  useEffect(() => {
+    internshipService.getAllTracksAdmin().then(setTracks).catch(() => {});
+  }, []);
 
   useEffect(() => {
     const loadData = async () => {
@@ -340,7 +348,7 @@ const InternshipViewPage = () => {
                     borderRadius: 4,
                   }}
                 >
-                  {TYPE_CONFIG[application.internshipType]?.label || application.internshipType}
+                  {trackLabel(application.internshipType)}
                 </span>
                 {application.score && (
                   <span
@@ -374,10 +382,10 @@ const InternshipViewPage = () => {
                     <span>{application.phone}</span>
                   </div>
                 )}
-                {(application.city || application.country) && (
+                {application.address && (
                   <div className="flex items-center gap-1.5" style={{ ...ba(13, 400, { color: text2 }) }}>
                     <MapPin className="w-4 h-4" />
-                    <span>{[application.city, application.country].filter(Boolean).join(', ')}</span>
+                    <span>{application.address}</span>
                   </div>
                 )}
               </div>
@@ -489,12 +497,6 @@ const InternshipViewPage = () => {
                   <div className="p-4" style={{ background: bg3, borderRadius: 4 }}>
                     <p style={{ ...ba(12, 400, { color: text2, marginBottom: 4 }) }}>Preferred Start</p>
                     <p style={{ ...ba(13, 600, { color: textC }) }}>{formatDate(application.preferredStart)}</p>
-                  </div>
-                )}
-                {application.preferredEnd && (
-                  <div className="p-4" style={{ background: bg3, borderRadius: 4 }}>
-                    <p style={{ ...ba(12, 400, { color: text2, marginBottom: 4 }) }}>Preferred End</p>
-                    <p style={{ ...ba(13, 600, { color: textC }) }}>{formatDate(application.preferredEnd)}</p>
                   </div>
                 )}
               </div>
@@ -646,49 +648,11 @@ const InternshipViewPage = () => {
                     }}
                   >
                     <Briefcase className="w-5 h-5" />
-                    <span className="flex-1">Portfolio</span>
+                    <span className="flex-1">Portfolio / GitHub</span>
                     <ExternalLink className="w-4 h-4" />
                   </a>
                 )}
-                {application.githubUrl && (
-                  <a
-                    href={application.githubUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-3 p-3 transition-opacity hover:opacity-80"
-                    style={{
-                      ...ba(13, 600, { color: textC }),
-                      background: bg3,
-                      border: '1px solid ' + border,
-                      borderRadius: 4,
-                      textDecoration: 'none',
-                    }}
-                  >
-                    <Github className="w-5 h-5" />
-                    <span className="flex-1">GitHub</span>
-                    <ExternalLink className="w-4 h-4" />
-                  </a>
-                )}
-                {application.linkedinUrl && (
-                  <a
-                    href={application.linkedinUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-3 p-3 transition-opacity hover:opacity-80"
-                    style={{
-                      ...ba(13, 600, { color: TEAL }),
-                      background: 'rgba(26,92,120,.1)',
-                      border: '1px solid rgba(26,92,120,.2)',
-                      borderRadius: 4,
-                      textDecoration: 'none',
-                    }}
-                  >
-                    <Linkedin className="w-5 h-5" />
-                    <span className="flex-1">LinkedIn</span>
-                    <ExternalLink className="w-4 h-4" />
-                  </a>
-                )}
-                {!application.cvUrl && !application.portfolioUrl && !application.githubUrl && !application.linkedinUrl && (
+                {!application.cvUrl && !application.portfolioUrl && (
                   <p className="text-center py-4" style={{ ...ba(13, 400, { color: text2 }) }}>
                     No links provided
                   </p>

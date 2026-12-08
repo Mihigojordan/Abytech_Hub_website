@@ -277,15 +277,13 @@ model InternshipApplication {
   fieldOfStudy String?
   level        String?
 
-  // Location / address (useful for filtering locals)
-  country String?
-  city    String?
+  // Location / address
+  address String?
 
   // Internship details
-  internshipType      InternshipType
+  internshipType      String // InternshipTrack.value at time of application
   period              InternshipPeriod?
   preferredStart      DateTime?
-  preferredEnd        DateTime?
   internshipStartDate DateTime?
 
   // Motivation & skills
@@ -295,8 +293,6 @@ model InternshipApplication {
   // Links & documents
   cvUrl        String?
   portfolioUrl String?
-  githubUrl    String?
-  linkedinUrl  String?
 
   // Internal scoring (very useful during review)
   score Int? // e.g. reviewer gives 1–10
@@ -333,13 +329,20 @@ enum InternshipEmploymentStatus {
   PART_TIME_EMPLOYEE
 }
 
-enum InternshipType {
-  SOFTWARE_DEVELOPMENT
-  UI_UX
-  DATA
-  MARKETING
-  IT_SUPPORT
-  OTHER
+// Admin-managed internship tracks, shown as options on the public apply form.
+// `value` is immutable once created (existing applications store it); only
+// `label`, `order` and `isActive` can be changed after creation.
+model InternshipTrack {
+  id       String  @id @default(cuid())
+  label    String
+  value    String  @unique
+  order    Int     @default(0)
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("InternshipTrack")
 }
 
 enum InternshipPeriod {

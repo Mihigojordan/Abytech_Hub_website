@@ -101,7 +101,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen = true, onToggle }) => {
       { id: "salary",      label: "Salary Management",          icon: Wallet,        path: `${basePath}/salary`,         requiredPermission: "salary_management" },
       { id: "employee",    label: "Employee Management",        icon: Users2,        path: `${basePath}/employee`,       requiredPermission: "employee_management" },
       { id: "sales-interns", label: "Sales Business Reporting", icon: GraduationCap, path: `${basePath}/sales-interns`,  requiredPermission: "sales_intern_management" },
-      // { id: "interns",     label: "Intern Management",          icon: GraduationCap, path: `${basePath}/interns`,        requiredPermission: "internship_management" },
+      { id: "interns",     label: "Intern Management",          icon: GraduationCap, path: `${basePath}/interns`,        requiredPermission: "internship_management" },
       { id: "chat",        label: "Chat Management",            icon: MessageSquare, path: `${basePath}/chat`,           requiredPermission: "chat_management" },
       {
         id: "work-management", label: "Work Management", icon: Briefcase,
@@ -114,7 +114,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen = true, onToggle }) => {
         ],
       },
       { id: "hosted-web",  label: "Hosted Website Management",  icon: Globe,         path: `${basePath}/hosted-website`, requiredPermission: "hosted_website" },
-      // { id: "internships", label: "Internship Management",      icon: GraduationCap, path: `${basePath}/internships`,    requiredPermission: "internship_management" },
+      { id: "internships", label: "Internship Management",      icon: GraduationCap, path: `${basePath}/internships`,    requiredPermission: "internship_management" },
       { id: "password-locker", label: "Password Locker",        icon: LockKeyhole,   path: `${basePath}/password-locker` },
       { id: "permissions", label: "Permission Management",      icon: Users2,        path: `${basePath}/permissions`,    requireSuperAdmin: true },
       // { id: "data-export", label: "Data Export & Import",       icon: Database,      path: `${basePath}/data-export`,    requiredPermission: "data_export_management" },

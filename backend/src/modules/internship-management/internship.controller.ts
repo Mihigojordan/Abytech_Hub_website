@@ -20,7 +20,6 @@ import { RequestWithAdmin } from 'src/common/interfaces/admin.interface';
 import {
   EmployeeType,
   InternshipStatus,
-  InternshipType,
   InternshipPeriod,
   InternshipEmploymentStatus,
 } from '@prisma/client';
@@ -64,11 +63,10 @@ export class InternshipController {
     @Query('search') search = '',
     @Query('status') status?: InternshipStatus,
     @Query('employmentStatus') employmentStatus?: InternshipEmploymentStatus,
-    @Query('internshipType') internshipType?: InternshipType,
+    @Query('internshipType') internshipType?: string,
     @Query('period') period?: InternshipPeriod,
     @Query('isShortlisted') isShortlisted?: string,
     @Query('isContacted') isContacted?: string,
-    @Query('country') country?: string,
   ) {
     return this.internshipService.findAll(
       parseInt(page),
@@ -80,7 +78,6 @@ export class InternshipController {
       period,
       isShortlisted === 'true' ? true : isShortlisted === 'false' ? false : undefined,
       isContacted === 'true' ? true : isContacted === 'false' ? false : undefined,
-      country,
     );
   }
 
@@ -96,6 +93,40 @@ export class InternshipController {
   @UseGuards(AdminJwtAuthGuard)
   async getStats() {
     return this.internshipService.getStats();
+  }
+
+  // Internship tracks — active only (public, used by the apply form)
+  @Get('tracks')
+  async findActiveTracks() {
+    return this.internshipService.findActiveTracks();
+  }
+
+  // Internship tracks — all, including inactive (admin only)
+  @Get('tracks/all')
+  @UseGuards(AdminJwtAuthGuard)
+  async findAllTracks() {
+    return this.internshipService.findAllTracks();
+  }
+
+  @Post('tracks')
+  @UseGuards(AdminJwtAuthGuard)
+  async createTrack(@Body() data: { label: string; value: string; order?: number }) {
+    return this.internshipService.createTrack(data);
+  }
+
+  @Put('tracks/:id')
+  @UseGuards(AdminJwtAuthGuard)
+  async updateTrack(
+    @Param('id') id: string,
+    @Body() data: { label?: string; order?: number; isActive?: boolean },
+  ) {
+    return this.internshipService.updateTrack(id, data);
+  }
+
+  @Delete('tracks/:id')
+  @UseGuards(AdminJwtAuthGuard)
+  async deleteTrack(@Param('id') id: string) {
+    return this.internshipService.deleteTrack(id);
   }
 
   // Get one application by ID

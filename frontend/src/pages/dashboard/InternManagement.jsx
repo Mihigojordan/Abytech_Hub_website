@@ -44,8 +44,10 @@ const InternManagement = () => {
   const [viewMode, setViewMode] = useState('table');
   const [operationLoading, setOperationLoading] = useState(false);
   const [toast, setToast] = useState(null);
+  const [tracks, setTracks] = useState([]);
 
   useEffect(() => { loadInterns(); }, []);
+  useEffect(() => { internshipService.getAllTracksAdmin().then(setTracks).catch(() => {}); }, []);
 
   const loadInterns = async () => {
     try {
@@ -112,7 +114,11 @@ const InternManagement = () => {
   const getEmploymentStatusStyle = (intern) =>
     EMPLOYMENT_STATUS_CONFIG[intern.employmentStatus] || EMPLOYMENT_STATUS_CONFIG.INTERN;
 
-  const getTypeStyle = (type) => TYPE_STYLES[type] || TYPE_STYLES.OTHER;
+  const getTypeStyle = (type) => {
+    const base = TYPE_STYLES[type] || TYPE_STYLES.OTHER;
+    const track = tracks.find((t) => t.value === type);
+    return track ? { ...base, label: track.label } : base;
+  };
 
   const renderActions = (intern) => (
     <div className="flex items-center justify-end gap-2 flex-wrap">

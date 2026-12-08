@@ -8,7 +8,6 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import {
   EmployeeType,
   InternshipStatus,
-  InternshipType,
   InternshipPeriod,
   InternshipEmploymentStatus,
   UserRole,
@@ -35,17 +34,10 @@ export class InternshipService {
     return password;
   }
 
-  // Helper: Format internship type for display
-  private formatInternshipType(type: InternshipType): string {
-    const typeMap: Record<InternshipType, string> = {
-      SOFTWARE_DEVELOPMENT: 'Software Development',
-      UI_UX: 'UI/UX Design',
-      DATA: 'Data & Analytics',
-      MARKETING: 'Digital Marketing',
-      IT_SUPPORT: 'IT Support',
-      OTHER: 'General',
-    };
-    return typeMap[type] || type;
+  // Helper: Format internship type for display using the admin-managed track label
+  private async formatInternshipType(value: string): Promise<string> {
+    const track = await this.prisma.internshipTrack.findUnique({ where: { value } });
+    return track?.label || value;
   }
 
   private addInternshipPeriod(startDate: Date, period?: InternshipPeriod | null): Date | null {
@@ -125,15 +117,10 @@ export class InternshipService {
 
   private resolveInternshipEndDate(
     application: {
-      preferredEnd?: Date | null;
       period?: InternshipPeriod | null;
     },
     startDate: Date | null,
   ): Date | null {
-    if (application.preferredEnd) {
-      return new Date(application.preferredEnd);
-    }
-
     return startDate ? this.addInternshipPeriod(startDate, application.period) : null;
   }
 
@@ -141,7 +128,6 @@ export class InternshipService {
     period?: InternshipPeriod | null;
     internshipStartDate?: Date | null;
     preferredStart?: Date | null;
-    preferredEnd?: Date | null;
     reviewedAt?: Date | null;
     updatedAt?: Date | null;
     createdAt?: Date | null;
@@ -200,7 +186,6 @@ export class InternshipService {
     period?: InternshipPeriod | null;
     internshipStartDate?: Date | null;
     preferredStart?: Date | null;
-    preferredEnd?: Date | null;
     reviewedAt?: Date | null;
     updatedAt?: Date | null;
     createdAt?: Date | null;
@@ -318,7 +303,6 @@ export class InternshipService {
     try {
       // Parse dates if provided
       const preferredStart = data.preferredStart ? new Date(data.preferredStart) : null;
-      const preferredEnd = data.preferredEnd ? new Date(data.preferredEnd) : null;
 
       // Parse skills if it's a string
       let skills = data.skills;
@@ -334,23 +318,20 @@ export class InternshipService {
           institution: data.institution,
           fieldOfStudy: data.fieldOfStudy,
           level: data.level,
-          country: data.country,
-          city: data.city,
+          address: data.address,
           internshipType: data.internshipType,
           period: data.period,
           preferredStart,
-          preferredEnd,
           coverLetter: data.coverLetter,
           skills,
           cvUrl: data.cvUrl,
           portfolioUrl: data.portfolioUrl,
-          githubUrl: data.githubUrl,
-          linkedinUrl: data.linkedinUrl,
         },
       });
 
       // Send notification to HR admins about new application
       const adminIds = await this.getHrAdminIds();
+      const trackLabel = await this.formatInternshipType(application.internshipType);
 
       this.notificationService.createNotification({
         recipients: adminIds.map(id => ({
@@ -360,7 +341,7 @@ export class InternshipService {
           link: `/admin/dashboard/internships`,
         })),
         title: 'New Internship Application',
-        message: `${application.fullName} submitted an internship application for ${application.internshipType}`,
+        message: `${application.fullName} submitted an internship application for ${trackLabel}`,
       }).catch(err => console.error('Failed to send notification:', err));
 
       return application;
@@ -376,11 +357,10 @@ export class InternshipService {
     search = '',
     status?: InternshipStatus,
     employmentStatus?: InternshipEmploymentStatus,
-    internshipType?: InternshipType,
+    internshipType?: string,
     period?: InternshipPeriod,
     isShortlisted?: boolean,
     isContacted?: boolean,
-    country?: string,
   ) {
     const skip = (page - 1) * limit;
     const where: any = {};
@@ -401,7 +381,6 @@ export class InternshipService {
     if (period) where.period = period;
     if (isShortlisted !== undefined) where.isShortlisted = isShortlisted;
     if (isContacted !== undefined) where.isContacted = isContacted;
-    if (country) where.country = country;
 
     const [data, total] = await Promise.all([
       this.prisma.internshipApplication.findMany({
@@ -466,9 +445,6 @@ export class InternshipService {
     // Parse dates if provided
     if (data.preferredStart) {
       updateData.preferredStart = new Date(data.preferredStart);
-    }
-    if (data.preferredEnd) {
-      updateData.preferredEnd = new Date(data.preferredEnd);
     }
 
     // Parse skills if it's a string
@@ -810,5 +786,67 @@ export class InternshipService {
         return acc;
       }, {} as Record<string, number>),
     };
+  }
+
+  // ── Internship Tracks (admin-managed, shown on the public apply form) ──
+
+  // Active tracks only, ordered — public endpoint
+  async findActiveTracks() {
+    return this.prisma.internshipTrack.findMany({
+      where: { isActive: true },
+      orderBy: { order: 'asc' },
+    });
+  }
+
+  // All tracks including inactive ones — admin endpoint
+  async findAllTracks() {
+    return this.prisma.internshipTrack.findMany({ orderBy: { order: 'asc' } });
+  }
+
+  async createTrack(data: { label: string; value: string; order?: number }) {
+    if (!data.label?.trim()) throw new BadRequestException('Track label is required');
+    if (!data.value?.trim()) throw new BadRequestException('Track value is required');
+
+    const existing = await this.prisma.internshipTrack.findUnique({ where: { value: data.value } });
+    if (existing) throw new BadRequestException('A track with this value already exists');
+
+    return this.prisma.internshipTrack.create({
+      data: {
+        label: data.label.trim(),
+        value: data.value.trim(),
+        order: data.order ?? 0,
+      },
+    });
+  }
+
+  // `value` is intentionally not editable here — existing applications store it as a snapshot
+  async updateTrack(id: string, data: { label?: string; order?: number; isActive?: boolean }) {
+    const track = await this.prisma.internshipTrack.findUnique({ where: { id } });
+    if (!track) throw new NotFoundException('Track not found');
+
+    return this.prisma.internshipTrack.update({
+      where: { id },
+      data: {
+        ...(data.label !== undefined ? { label: data.label.trim() } : {}),
+        ...(data.order !== undefined ? { order: data.order } : {}),
+        ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
+      },
+    });
+  }
+
+  async deleteTrack(id: string) {
+    const track = await this.prisma.internshipTrack.findUnique({ where: { id } });
+    if (!track) throw new NotFoundException('Track not found');
+
+    const usageCount = await this.prisma.internshipApplication.count({
+      where: { internshipType: track.value },
+    });
+    if (usageCount > 0) {
+      throw new BadRequestException(
+        'This track has existing applications. Deactivate it instead of deleting it.',
+      );
+    }
+
+    return this.prisma.internshipTrack.delete({ where: { id } });
   }
 }

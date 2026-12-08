@@ -54,19 +54,6 @@ const statusBadgeStyle = (status) => {
   }
 };
 
-const typeBadgeStyle = (type) => {
-  const colors = {
-    SOFTWARE_DEVELOPMENT: { bg: 'rgba(59,130,246,.15)', color: '#60a5fa' },
-    UI_UX:                { bg: 'rgba(236,72,153,.15)',  color: '#f472b6' },
-    DATA:                 { bg: 'rgba(99,102,241,.15)',  color: '#818cf8' },
-    MARKETING:            { bg: `rgba(232,98,26,.15)`,   color: ORG },
-    IT_SUPPORT:           { bg: 'rgba(20,184,166,.15)',  color: '#2dd4bf' },
-    OTHER:                { bg: 'rgba(156,163,175,.15)', color: '#9ca3af' },
-  };
-  const c = colors[type] || colors.OTHER;
-  return { background: c.bg, color: c.color, border: `1px solid ${c.color}33`, borderRadius: 4, padding: '2px 10px', fontSize: 11, fontWeight: 600 };
-};
-
 const InternshipManagement = () => {
   const navigate = useNavigate();
   const { isDark, bg, bg2, bg3, textC, text2, text3, border } = useDashboardTheme();
@@ -93,6 +80,81 @@ const InternshipManagement = () => {
   const [rejectConfirm, setRejectConfirm] = useState(null);
   const [acceptLoading, setAcceptLoading] = useState(false);
   const [rejectLoading, setRejectLoading] = useState(false);
+  const [tracks, setTracks] = useState([]);
+  const [showTrackModal, setShowTrackModal] = useState(false);
+  const [newTrackLabel, setNewTrackLabel] = useState('');
+  const [trackSaving, setTrackSaving] = useState(false);
+  const [trackError, setTrackError] = useState('');
+
+  const TRACK_COLORS = [
+    { bg: 'rgba(59,130,246,.15)',  color: '#60a5fa' },
+    { bg: 'rgba(236,72,153,.15)',  color: '#f472b6' },
+    { bg: 'rgba(99,102,241,.15)',  color: '#818cf8' },
+    { bg: `rgba(232,98,26,.15)`,   color: ORG },
+    { bg: 'rgba(20,184,166,.15)',  color: '#2dd4bf' },
+    { bg: 'rgba(168,85,247,.15)',  color: '#a855f7' },
+    { bg: 'rgba(156,163,175,.15)', color: '#9ca3af' },
+  ];
+
+  const trackLabel = (value) =>
+    tracks.find((t) => t.value === value)?.label || TYPE_CONFIG[value]?.label || value;
+
+  const trackColorFor = (value) => {
+    const index = tracks.findIndex((t) => t.value === value);
+    return TRACK_COLORS[index >= 0 ? index % TRACK_COLORS.length : TRACK_COLORS.length - 1];
+  };
+
+  const typeBadgeStyle = (type) => {
+    const c = trackColorFor(type);
+    return { background: c.bg, color: c.color, border: `1px solid ${c.color}33`, borderRadius: 4, padding: '2px 10px', fontSize: 11, fontWeight: 600 };
+  };
+
+  const loadTracks = async () => {
+    try {
+      setTracks(await internshipService.getAllTracksAdmin());
+    } catch (err) {
+      console.error('Failed to load internship tracks:', err);
+    }
+  };
+
+  const handleAddTrack = async () => {
+    if (!newTrackLabel.trim()) return;
+    setTrackSaving(true);
+    setTrackError('');
+    try {
+      const value = newTrackLabel.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+      await internshipService.createTrack({ label: newTrackLabel.trim(), value, order: tracks.length });
+      setNewTrackLabel('');
+      await loadTracks();
+    } catch (err) {
+      setTrackError(err.message || 'Failed to add track');
+    } finally {
+      setTrackSaving(false);
+    }
+  };
+
+  const handleToggleTrackActive = async (track) => {
+    try {
+      await internshipService.updateTrack(track.id, { isActive: !track.isActive });
+      await loadTracks();
+    } catch (err) {
+      setTrackError(err.message || 'Failed to update track');
+    }
+  };
+
+  const handleDeleteTrack = async (track) => {
+    setTrackError('');
+    try {
+      await internshipService.deleteTrack(track.id);
+      await loadTracks();
+    } catch (err) {
+      setTrackError(err.message || 'Failed to delete track');
+    }
+  };
+
+  useEffect(() => {
+    loadTracks();
+  }, []);
 
   useEffect(() => {
     loadApplications();
@@ -229,7 +291,7 @@ const InternshipManagement = () => {
       app.email,
       app.phone || '',
       app.institution || '',
-      TYPE_CONFIG[app.internshipType]?.label || app.internshipType,
+      trackLabel(app.internshipType),
       PERIOD_CONFIG[app.period] || app.period,
       STATUS_CONFIG[app.status]?.label || app.status,
       app.score || '',
@@ -324,7 +386,7 @@ const InternshipManagement = () => {
                 </td>
                 <td className="py-4 px-6 hidden md:table-cell">
                   <span style={typeBadgeStyle(app.internshipType)}>
-                    {TYPE_CONFIG[app.internshipType]?.label || app.internshipType}
+                    {trackLabel(app.internshipType)}
                   </span>
                 </td>
                 <td className="py-4 px-6" style={{ color: text2 }}>{PERIOD_CONFIG[app.period] || app.period || '—'}</td>
@@ -417,7 +479,7 @@ const InternshipManagement = () => {
 
             <div className="flex flex-wrap gap-2 mb-4">
               <span style={typeBadgeStyle(app.internshipType)}>
-                {TYPE_CONFIG[app.internshipType]?.label || app.internshipType}
+                {trackLabel(app.internshipType)}
               </span>
               <span style={statusBadgeStyle(app.status)}>
                 {STATUS_CONFIG[app.status]?.label || app.status}
@@ -504,7 +566,7 @@ const InternshipManagement = () => {
                   <h3 className="font-semibold truncate" style={{ color: textC }}>{app.fullName}</h3>
                   {app.isShortlisted && <Star className="w-4 h-4" style={{ color: 'rgb(245,158,11)', fill: 'rgb(245,158,11)' }} />}
                   <span style={statusBadgeStyle(app.status)}>{STATUS_CONFIG[app.status]?.label || app.status}</span>
-                  <span style={typeBadgeStyle(app.internshipType)}>{TYPE_CONFIG[app.internshipType]?.label || app.internshipType}</span>
+                  <span style={typeBadgeStyle(app.internshipType)}>{trackLabel(app.internshipType)}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1" style={{ ...ba(12, 400, { color: text2 }) }}>
                   <div className="flex items-center gap-1.5">
@@ -602,6 +664,16 @@ const InternshipManagement = () => {
               >
                 <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
                 Refresh
+              </motion.button>
+
+              <motion.button
+                whileHover={{ scale: 1.05, y: -2 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={() => setShowTrackModal(true)}
+                style={{ background: bg3, border: '1px solid ' + border, borderRadius: 4, color: textC, padding: '8px 16px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
+              >
+                <GraduationCap className="w-4 h-4" />
+                Manage Tracks
               </motion.button>
 
               {/* View toggle */}
@@ -744,8 +816,8 @@ const InternshipManagement = () => {
                   style={selectStyle}
                 >
                   <option value="">All Types</option>
-                  {Object.entries(TYPE_CONFIG).map(([key, { label }]) => (
-                    <option key={key} value={key}>{label}</option>
+                  {tracks.map((track) => (
+                    <option key={track.id} value={track.value}>{track.label}</option>
                   ))}
                 </select>
               </div>
@@ -919,6 +991,89 @@ const InternshipManagement = () => {
                 style={{ width: 56, height: 56, borderRadius: '50%', border: '4px solid ' + border, borderTopColor: ORG }}
               />
               <span style={{ color: textC, fontWeight: 500, fontSize: 16 }}>Processing...</span>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ── Manage Tracks Modal ─────────────────────── */}
+      <AnimatePresence>
+        {showTrackModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 flex items-center justify-center z-50 p-4"
+            style={{ background: 'rgba(0,0,0,.75)' }}
+            onMouseDown={(e) => { if (e.target === e.currentTarget) setShowTrackModal(false); }}
+          >
+            <motion.div
+              initial={{ scale: 0.85, y: 30 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.85, y: 30 }}
+              style={{ background: bg2, border: '1px solid ' + border, borderRadius: 4, padding: 28, width: '100%', maxWidth: 520, maxHeight: '85vh', overflowY: 'auto' }}
+            >
+              <div className="flex items-center justify-between mb-6">
+                <div>
+                  <h3 style={{ ...bb(24, { color: textC, marginBottom: 4 }) }}>Internship Tracks</h3>
+                  <p style={{ color: text2, fontSize: 13 }}>Shown as options on the public apply form.</p>
+                </div>
+                <button onClick={() => setShowTrackModal(false)}
+                  style={{ background: bg3, border: '1px solid ' + border, borderRadius: 4, color: textC, padding: 8, cursor: 'pointer', display: 'flex' }}>
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {trackError && (
+                <div style={{ background: 'rgba(232,64,64,.1)', border: '1px solid rgba(232,64,64,.3)', borderRadius: 4, padding: 10, color: '#e84040', fontSize: 12, marginBottom: 16 }}>
+                  {trackError}
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2 mb-6">
+                {tracks.map((track) => (
+                  <div key={track.id} className="flex items-center gap-3 p-3" style={{ background: bg3, border: '1px solid ' + border, borderRadius: 4, opacity: track.isActive ? 1 : 0.5 }}>
+                    <span style={typeBadgeStyle(track.value)}>{track.label}</span>
+                    <span style={{ flex: 1 }} />
+                    <button
+                      onClick={() => handleToggleTrackActive(track)}
+                      style={{ background: 'none', border: 'none', color: text2, fontSize: 12, cursor: 'pointer', textDecoration: 'underline' }}
+                    >
+                      {track.isActive ? 'Deactivate' : 'Activate'}
+                    </button>
+                    <button
+                      onClick={() => handleDeleteTrack(track)}
+                      style={{ background: 'none', border: 'none', color: '#e84040', cursor: 'pointer', display: 'flex', padding: 4 }}
+                      title="Delete track"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+                {tracks.length === 0 && (
+                  <p style={{ color: text2, fontSize: 13, textAlign: 'center', padding: '16px 0' }}>No tracks yet.</p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newTrackLabel}
+                  onChange={(e) => setNewTrackLabel(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddTrack(); } }}
+                  placeholder="New track name, e.g. Cybersecurity"
+                  style={{ flex: 1, background: bg3, border: '1px solid ' + border, borderRadius: 4, color: textC, padding: '10px 14px', fontSize: 13, outline: 'none' }}
+                />
+                <motion.button
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  onClick={handleAddTrack}
+                  disabled={trackSaving || !newTrackLabel.trim()}
+                  style={{ background: ORG, border: 'none', borderRadius: 4, color: '#fff', padding: '10px 20px', fontSize: 13, fontWeight: 600, cursor: 'pointer', opacity: trackSaving || !newTrackLabel.trim() ? 0.6 : 1 }}
+                >
+                  Add
+                </motion.button>
+              </div>
             </motion.div>
           </motion.div>
         )}
@@ -1153,7 +1308,7 @@ const InternshipManagement = () => {
                       </div>
                     )},
                     { label: 'Type', content: (
-                      <span style={typeBadgeStyle(selectedApplication.internshipType)}>{TYPE_CONFIG[selectedApplication.internshipType]?.label || selectedApplication.internshipType}</span>
+                      <span style={typeBadgeStyle(selectedApplication.internshipType)}>{trackLabel(selectedApplication.internshipType)}</span>
                     )},
                     { label: 'Period', content: (
                       <span style={{ color: textC, fontWeight: 500 }}>{PERIOD_CONFIG[selectedApplication.period] || selectedApplication.period || '—'}</span>
