@@ -159,7 +159,7 @@ export default function InternsPortal() {
   if (submitted) {
     return (
       <div style={{ background: bg }}>
-        <Header title="Apply For An Internship" path="Careers / Apply" />
+        <Header title="Apply For An Internship" path="Internships / Apply" />
         <div style={{ background: bg }}>
           <div className="max-w-[720px] mx-auto px-5 sm:px-10 py-16 lg:py-24">
             <div className="p-8 sm:p-12 text-center relative overflow-hidden" style={{ background: cardBg, border: `1px solid ${border}` }}>
@@ -207,7 +207,7 @@ export default function InternsPortal() {
 
   return (
     <div style={{ background: bg }}>
-      <Header title="Apply For An Internship" path="Careers / Apply" />
+      <Header title="Apply For An Internship" path="Internships / Apply" />
 
       {/* Intro strip */}
       <div style={{ background: bg2 }}>

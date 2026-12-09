@@ -29,6 +29,7 @@ import { VaultModule } from './modules/password-vault/vault.module';
 import { CalendarModule } from './modules/calendar-management/calendar.module';
 import { AiInsightsModule } from './modules/ai-insights/ai-insights.module';
 import { SalesInternModule } from './modules/sales-intern-management/sales-intern.module';
+import { DocumentStudioModule } from './modules/document-studio/document-studio.module';
 
 @Module({
   imports: [
@@ -58,6 +59,7 @@ import { SalesInternModule } from './modules/sales-intern-management/sales-inter
     CalendarModule,
     AiInsightsModule,
     SalesInternModule,
+    DocumentStudioModule,
   ],
   controllers: [AppController],
 })

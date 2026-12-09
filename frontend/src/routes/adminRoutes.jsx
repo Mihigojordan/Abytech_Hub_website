@@ -43,6 +43,7 @@ const CalendarPage = lazy(() => import("../pages/dashboard/CalendarPage"));
 const AiPredictionsPage = lazy(() => import("../pages/dashboard/AiPredictionsPage"));
 const SalesInternManagement = lazy(() => import("../pages/dashboard/SalesInternManagement"));
 const SalesInternDetailPage = lazy(() => import("../pages/dashboard/SalesInternDetailPage"));
+const DocumentStudioPage = lazy(() => import("../pages/dashboard/DocumentStudioPage"));
 
 const adminRoutes = [
   {
@@ -99,6 +100,7 @@ const adminRoutes = [
           // Personal, per-admin locker — every admin gets their own vault.
           { path: "password-locker", element: <SW><PasswordVaultPage /></SW> },
           { path: "data-export", element: <PermissionRoute permission="data_export_management"><SW><DataExportPage /></SW></PermissionRoute> },
+          { path: "document-studio", element: <PermissionRoute permission="document_studio_management"><SW><DocumentStudioPage /></SW></PermissionRoute> },
         ],
       },
     ],

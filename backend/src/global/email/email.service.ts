@@ -95,4 +95,46 @@ export class EmailService {
     }
   }
 
+  /**
+   * Same as sendEmail, but with one or more file attachments (e.g. a
+   * generated PDF). Brevo takes attachment content as base64.
+   */
+  async sendEmailWithAttachment(
+    to: string | string[],
+    subject: string,
+    templateName: string,
+    templateData: Record<string, any>,
+    attachments: { content: Buffer; filename: string }[],
+  ): Promise<void> {
+    if (!to || !subject || !templateName) {
+      throw new BadRequestException(
+        'Email recipient, subject and template are required.',
+      );
+    }
+
+    const html = this.loadTemplate(templateName, templateData);
+    const recipients = Array.isArray(to)
+      ? to.map((email) => ({ email }))
+      : [{ email: to }];
+
+    try {
+      const result = await this.brevoClient.transactionalEmails.sendTransacEmail({
+        sender: { email: this.senderEmail, name: this.senderName },
+        to: recipients,
+        subject: subject,
+        htmlContent: html,
+        attachment: attachments.map((a) => ({
+          content: a.content.toString('base64'),
+          name: a.filename,
+        })),
+      });
+      this.logger.log(
+        `Email with attachment sent to ${Array.isArray(to) ? to.join(', ') : to} with subject "${subject}" - MessageId: ${result.messageId}`,
+      );
+    } catch (error) {
+      this.logger.error('Failed to send email with attachment via Brevo', error);
+      throw new Error('Email sending failed');
+    }
+  }
+
 }

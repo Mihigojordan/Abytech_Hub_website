@@ -9,10 +9,10 @@ const NAV_LINKS = [
   ["About Us",     "#about"],
   ["Our Services", "#services"],
   ["Solutions",    "#solutions"],
-  ["Training",     "#workshop"],
+  ["Workshops",    "#workshop"],
   ["Team",         "/team"],
   ["News",         "#news"],
-  ["Careers",      "/careers/apply"],
+  ["Training",     "/internships/apply"],
   ["Contact",      "/contact-us"],
 ];
 

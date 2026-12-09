@@ -80,6 +80,8 @@ model Admin {
   salaries               Salary[]
   calendarEvents         CalendarEvent[]
   salesInternEvaluations SalesInternEvaluation[]
+  documentTemplates      DocumentTemplate[]
+  generatedDocuments     GeneratedDocument[]
 
   // Permission relation
   permissions AdminPermission[]
@@ -989,4 +991,60 @@ model SalesPipelineEntry {
 
   @@index([evaluationId])
   @@map("SalesPipelineEntry")
+}
+
+// ─── Document Studio ────────────────────────────────────────────────────────
+// Branded document template editor: reusable templates and the documents
+// generated from them (invoices, receipts, proposals, letters, certificates,
+// and more). `data` holds the full page/block structure as JSON so the
+// editor can save, reload and re-edit it; the backend renders that same
+// structure to a PDF via pdfkit when the user downloads or emails it.
+
+model DocumentTemplate {
+  id           String  @id @default(cuid())
+  name         String
+  category     String // invoice | receipt | proposal | letter | certificate | quote | reminder | offer | report | agreement | custom
+  isPredefined Boolean @default(false)
+  data         Json // { pages: [ { name, pairId, blocks: [...] } ] }
+
+  createdByAdminId String?
+  createdByAdmin   Admin?  @relation(fields: [createdByAdminId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  documents GeneratedDocument[]
+
+  @@map("DocumentTemplate")
+}
+
+enum GeneratedDocumentStatus {
+  DRAFT
+  FINAL
+  SENT
+}
+
+model GeneratedDocument {
+  id         String            @id @default(cuid())
+  name       String
+  templateId String?
+  template   DocumentTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  data       Json // same shape as DocumentTemplate.data — the filled-in content
+  status     GeneratedDocumentStatus @default(DRAFT)
+
+  pdfUrl      String?
+  pdfPublicId String?
+
+  sentToEmail String?
+  sentAt      DateTime?
+
+  createdByAdminId String
+  createdByAdmin   Admin  @relation(fields: [createdByAdminId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([createdByAdminId])
+  @@index([templateId])
+  @@map("GeneratedDocument")
 }

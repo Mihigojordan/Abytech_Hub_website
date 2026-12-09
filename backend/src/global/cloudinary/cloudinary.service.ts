@@ -66,6 +66,26 @@ export class CloudinaryService {
     }
   }
 
+  async uploadDocument(filePath: string) {
+    try {
+      if (!fs.existsSync(filePath)) {
+        throw new BadRequestException('File not found');
+      }
+
+      const result = await cloudinary.uploader.upload(filePath, {
+        folder: 'abytech/documents',
+        resource_type: 'raw',
+        type: 'upload',
+      });
+
+      await unlink(filePath);
+
+      return result;
+    } catch (error: any) {
+      throw new InternalServerErrorException(`Document upload failed: ${error.message}`);
+    }
+  }
+
   getPublicIdFromUrl(url: string): string {
     try {
       const match = url.match(/\/upload\/(?:v\d+\/)?(.+)\.(\w+)$/);

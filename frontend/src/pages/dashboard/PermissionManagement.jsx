@@ -74,6 +74,7 @@ const AVAILABLE_PERMISSIONS = [
     { id: 'hosted_website',        label: 'Hosted Website Management',  locked: false },
     { id: 'internship_management', label: 'Internship Management',      locked: false },
     { id: 'data_export_management',label: 'Data Export & Import',       locked: false, desc: 'Export backups and import data' },
+    { id: 'document_studio_management', label: 'Document Studio',      locked: false, desc: 'Create, save and send branded documents (invoices, letters, certificates...)' },
 ];
 
 const PermissionManagement = () => {

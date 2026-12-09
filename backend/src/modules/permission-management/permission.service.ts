@@ -19,6 +19,7 @@ export const PERMISSIONS = {
   INTERNSHIP_MANAGEMENT: 'internship_management',
   SALARY_MANAGEMENT: 'salary_management',
   SALES_INTERN_MANAGEMENT: 'sales_intern_management',
+  DOCUMENT_STUDIO_MANAGEMENT: 'document_studio_management',
 } as const;
 
 export const ALL_PERMISSION_NAMES = Object.values(PERMISSIONS);
@@ -46,6 +47,7 @@ export class PermissionService {
       { name: PERMISSIONS.INTERNSHIP_MANAGEMENT, description: 'Manage internship applications' },
       { name: PERMISSIONS.SALARY_MANAGEMENT, description: 'Manage salaries' },
       { name: PERMISSIONS.SALES_INTERN_MANAGEMENT, description: 'Manage sales intern reporting' },
+      { name: PERMISSIONS.DOCUMENT_STUDIO_MANAGEMENT, description: 'Create, send and manage branded documents' },
     ];
 
     for (const perm of permissionData) {

@@ -17,7 +17,7 @@ const publicRoutes = [
       { path: "contact-us", element: <SW><ContactUs /></SW> },
       { path: "team", element: <SW><TeamPage /></SW> },
       { path: "register", element: <SW><CompanyRegistrationPage /></SW> },
-      { path: "careers/apply", element: <SW><InternsPortal /></SW> },
+      { path: "internships/apply", element: <SW><InternsPortal /></SW> },
     ],
   },
 ];
