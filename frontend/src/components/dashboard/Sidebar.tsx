@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Users2,
   TrendingUp,
@@ -14,6 +14,7 @@ import {
   Microscope,
   Wallet,
   ChevronDown,
+  ChevronLeft,
   Database,
   LockKeyhole,
   Building2,
@@ -67,16 +68,51 @@ interface DropdownGroup {
   items: NavItem[];
 }
 
+const EXPANDED_WIDTH = 288;
+const COLLAPSED_WIDTH = 76;
+const DRAG_THRESHOLD = 40;
+
 const Sidebar: React.FC<SidebarProps> = ({ isOpen = true, onToggle }) => {
   const role = "admin";
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try { return localStorage.getItem("adminSidebarCollapsed") === "1"; } catch { return false; }
+  });
+  const [flyout, setFlyout] = useState<string | null>(null);
   const location = useLocation();
   const adminAuth = useAdminAuth();
   const { user } = adminAuth;
   const navigate = useNavigate();
 
+  useEffect(() => {
+    try { localStorage.setItem("adminSidebarCollapsed", collapsed ? "1" : "0"); } catch { /* ignore */ }
+  }, [collapsed]);
+
   const toggleDropdown = (id: string) => {
     setOpenDropdown((prev) => (prev === id ? null : id));
+  };
+
+  const dragStartX = useRef<number | null>(null);
+  const dragTriggered = useRef(false);
+  const handleDragStart = (e: React.PointerEvent) => {
+    dragStartX.current = e.clientX;
+    dragTriggered.current = false;
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+  };
+  const handleDragMove = (e: React.PointerEvent) => {
+    if (dragStartX.current === null || dragTriggered.current) return;
+    const delta = e.clientX - dragStartX.current;
+    if (!collapsed && delta < -DRAG_THRESHOLD) {
+      setCollapsed(true);
+      dragTriggered.current = true;
+    } else if (collapsed && delta > DRAG_THRESHOLD) {
+      setCollapsed(false);
+      dragTriggered.current = true;
+    }
+  };
+  const handleDragEnd = () => {
+    dragStartX.current = null;
+    dragTriggered.current = false;
   };
 
   const getNavlinks = (role: string): (NavItem | DropdownGroup)[] => {
@@ -174,11 +210,13 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen = true, onToggle }) => {
         key={item.id}
         to={item.path}
         end
+        title={collapsed ? item.label : undefined}
         style={({ isActive }) => ({
           display: "flex",
           alignItems: "center",
-          gap: 10,
-          padding: "9px 12px",
+          justifyContent: collapsed ? "center" : "flex-start",
+          gap: collapsed ? 0 : 10,
+          padding: collapsed ? "9px 0" : "9px 12px",
           borderRadius: 4,
           borderLeft: `3px solid ${isActive ? ORG : "transparent"}`,
           background: isActive ? SB.activeBg : "transparent",
@@ -196,9 +234,11 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen = true, onToggle }) => {
             }}>
               <Icon size={14} color={isActive ? "#fff" : SB.text} />
             </div>
-            <span style={{ ...ba(13, 500, { color: isActive ? SB.activeText : SB.text, letterSpacing: .3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }) }}>
-              {item.label}
-            </span>
+            {!collapsed && (
+              <span style={{ ...ba(13, 500, { color: isActive ? SB.activeText : SB.text, letterSpacing: .3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }) }}>
+                {item.label}
+              </span>
+            )}
           </>
         )}
       </NavLink>
@@ -209,55 +249,103 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen = true, onToggle }) => {
     const Icon = dropdown.icon;
     const open = openDropdown === dropdown.id;
     const active = isDropdownActive(dropdown);
+    const showFlyout = collapsed && flyout === dropdown.id;
 
     return (
-      <div key={dropdown.id}>
+      <div
+        key={dropdown.id}
+        style={{ position: "relative" }}
+        onMouseEnter={() => { if (collapsed) setFlyout(dropdown.id); }}
+        onMouseLeave={() => { if (collapsed) setFlyout(null); }}
+      >
         <button
-          onClick={() => toggleDropdown(dropdown.id)}
+          onClick={() => { if (!collapsed) toggleDropdown(dropdown.id); }}
+          title={collapsed ? dropdown.label : undefined}
           style={{
-            width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between",
-            gap: 10, padding: "9px 12px", borderRadius: 4,
+            width: "100%", display: "flex", alignItems: "center",
+            justifyContent: collapsed ? "center" : "space-between",
+            gap: collapsed ? 0 : 10, padding: collapsed ? "9px 0" : "9px 12px", borderRadius: 4,
             borderLeft: `3px solid ${active ? ORG : "transparent"}`,
             background: active ? SB.activeBg : "transparent",
             cursor: "pointer", border: "none", transition: "all .15s",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <div style={{ width: 30, height: 30, borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", background: active ? ORG : "rgba(255,255,255,.06)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: collapsed ? 0 : 10 }}>
+            <div style={{ width: 30, height: 30, borderRadius: 4, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, background: active ? ORG : "rgba(255,255,255,.06)" }}>
               <Icon size={14} color={active ? "#fff" : SB.text} />
             </div>
-            <span style={{ ...ba(13, 500, { color: active ? SB.activeText : SB.text }) }}>{dropdown.label}</span>
+            {!collapsed && <span style={{ ...ba(13, 500, { color: active ? SB.activeText : SB.text }) }}>{dropdown.label}</span>}
           </div>
-          <ChevronDown size={13} color={SB.textMuted} style={{ transform: open ? "rotate(180deg)" : "rotate(0deg)", transition: "transform .25s" }} />
+          {!collapsed && (
+            <ChevronDown size={13} color={SB.textMuted} style={{ transform: open ? "rotate(180deg)" : "rotate(0deg)", transition: "transform .25s" }} />
+          )}
         </button>
 
-        <div style={{ overflow: "hidden", maxHeight: open ? 400 : 0, transition: "max-height .3s ease", marginLeft: 14, borderLeft: `1px solid ${SB.border}`, paddingLeft: 10 }}>
-          {dropdown.items.map((item) => {
-            const SubIcon = item.icon;
-            return (
-              <NavLink
-                key={item.id}
-                to={item.path}
-                end
-                style={({ isActive }) => ({
-                  display: "flex", alignItems: "center", gap: 8,
-                  padding: "8px 10px", borderRadius: 4, margin: "2px 0",
-                  background: isActive ? SB.activeBg : "transparent",
-                  borderLeft: `2px solid ${isActive ? ORG : "transparent"}`,
-                  textDecoration: "none", transition: "all .15s",
-                })}
-                onClick={() => { if (window.innerWidth < 1024) onToggle(); }}
-              >
-                {({ isActive }) => (
-                  <>
-                    <SubIcon size={13} color={isActive ? ORG : SB.text} />
-                    <span style={{ ...ba(12, 400, { color: isActive ? SB.activeText : SB.text }) }}>{item.label}</span>
-                  </>
-                )}
-              </NavLink>
-            );
-          })}
-        </div>
+        {!collapsed && (
+          <div style={{ overflow: "hidden", maxHeight: open ? 400 : 0, transition: "max-height .3s ease", marginLeft: 14, borderLeft: `1px solid ${SB.border}`, paddingLeft: 10 }}>
+            {dropdown.items.map((item) => {
+              const SubIcon = item.icon;
+              return (
+                <NavLink
+                  key={item.id}
+                  to={item.path}
+                  end
+                  style={({ isActive }) => ({
+                    display: "flex", alignItems: "center", gap: 8,
+                    padding: "8px 10px", borderRadius: 4, margin: "2px 0",
+                    background: isActive ? SB.activeBg : "transparent",
+                    borderLeft: `2px solid ${isActive ? ORG : "transparent"}`,
+                    textDecoration: "none", transition: "all .15s",
+                  })}
+                  onClick={() => { if (window.innerWidth < 1024) onToggle(); }}
+                >
+                  {({ isActive }) => (
+                    <>
+                      <SubIcon size={13} color={isActive ? ORG : SB.text} />
+                      <span style={{ ...ba(12, 400, { color: isActive ? SB.activeText : SB.text }) }}>{item.label}</span>
+                    </>
+                  )}
+                </NavLink>
+              );
+            })}
+          </div>
+        )}
+
+        {showFlyout && (
+          <div style={{
+            position: "absolute", left: "100%", top: 0, marginLeft: 8, minWidth: 220,
+            background: SB.item, border: `1px solid ${SB.border}`, borderRadius: 6,
+            boxShadow: "0 10px 30px rgba(0,0,0,.4)", padding: 6, zIndex: 60,
+          }}>
+            <div style={{ padding: "6px 10px 8px", ...bc(10, 700, { color: SB.textMuted, letterSpacing: 2, textTransform: "uppercase" }) }}>
+              {dropdown.label}
+            </div>
+            {dropdown.items.map((item) => {
+              const SubIcon = item.icon;
+              return (
+                <NavLink
+                  key={item.id}
+                  to={item.path}
+                  end
+                  style={({ isActive }) => ({
+                    display: "flex", alignItems: "center", gap: 8,
+                    padding: "8px 10px", borderRadius: 4, margin: "2px 0",
+                    background: isActive ? SB.activeBg : "transparent",
+                    textDecoration: "none", transition: "all .15s",
+                  })}
+                  onClick={() => { setFlyout(null); if (window.innerWidth < 1024) onToggle(); }}
+                >
+                  {({ isActive }) => (
+                    <>
+                      <SubIcon size={13} color={isActive ? ORG : SB.text} />
+                      <span style={{ ...ba(12, 400, { color: isActive ? SB.activeText : SB.text, whiteSpace: "nowrap" }) }}>{item.label}</span>
+                    </>
+                  )}
+                </NavLink>
+              );
+            })}
+          </div>
+        )}
       </div>
     );
   };
@@ -271,44 +359,79 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen = true, onToggle }) => {
 
       {/* Sidebar */}
       <div
-        className={`fixed left-0 top-0 min-h-screen flex flex-col transform transition-transform duration-300 z-50 lg:relative lg:translate-x-0 w-72 ${isOpen ? "translate-x-0" : "-translate-x-full"}`}
-        style={{ background: SB.bg, borderRight: `1px solid ${SB.border}` }}
+        className={`fixed left-0 top-0 min-h-screen flex flex-col z-50 lg:relative ${isOpen ? "translate-x-0" : "-translate-x-full"} lg:translate-x-0`}
+        style={{
+          background: SB.bg, borderRight: `1px solid ${SB.border}`, position: "relative",
+          width: collapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH,
+          transition: "width .32s cubic-bezier(0.4,0,0.2,1), transform .3s ease",
+        }}
       >
+        {/* Drag handle — push left to collapse, pull right to expand */}
+        <div
+          onPointerDown={handleDragStart}
+          onPointerMove={handleDragMove}
+          onPointerUp={handleDragEnd}
+          onPointerCancel={handleDragEnd}
+          title={collapsed ? "Drag right to expand" : "Drag left to collapse"}
+          className="hidden lg:block"
+          style={{ position: "absolute", top: 0, bottom: 0, right: -4, width: 8, cursor: "col-resize", zIndex: 10, touchAction: "none" }}
+        />
+
+        {/* Collapse/expand toggle button */}
+        <button
+          onClick={() => setCollapsed((c) => !c)}
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          className="hidden lg:flex"
+          style={{
+            position: "absolute", top: 78, right: -12, width: 24, height: 24, borderRadius: "50%",
+            background: SB.bg, border: `1px solid ${SB.border}`, alignItems: "center", justifyContent: "center",
+            cursor: "pointer", zIndex: 11, boxShadow: "0 2px 8px rgba(0,0,0,.35)", padding: 0,
+          }}
+        >
+          <ChevronLeft size={13} color={SB.text} style={{ transform: collapsed ? "rotate(180deg)" : "none", transition: "transform .3s ease" }} />
+        </button>
+
         {/* Logo header */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 16px", borderBottom: `1px solid ${SB.border}` }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <img src={logo} alt="AbyTech" style={{ width: 36, height: 36, borderRadius: 4, objectFit: "contain" }} />
-            <div>
-              <div style={{ ...bc(13, 700, { color: "#fff", letterSpacing: 1 }) }}>ABYTECH-HUB</div>
-              <div style={{ ...bc(9, 600, { color: ORG, letterSpacing: 3, textTransform: "uppercase" }) }}>Admin Portal</div>
-            </div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: collapsed ? "center" : "space-between", padding: collapsed ? "14px 8px" : "14px 16px", borderBottom: `1px solid ${SB.border}` }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+            <img src={logo} alt="AbyTech" style={{ width: 48, height: 48, borderRadius: 4, objectFit: "contain", flexShrink: 0 }} />
+            {!collapsed && (
+              <div style={{ minWidth: 0 }}>
+                <div style={{ ...bc(13, 700, { color: "#fff", letterSpacing: 1 }) }}>ABYTECH-HUB</div>
+                <div style={{ ...bc(9, 600, { color: ORG, letterSpacing: 3, textTransform: "uppercase" }) }}>Admin Portal</div>
+              </div>
+            )}
           </div>
-          <button
-            onClick={onToggle}
-            className="lg:hidden"
-            style={{ padding: 4, borderRadius: 4, background: "rgba(255,255,255,.06)", border: "none", cursor: "pointer" }}
-          >
-            <X size={14} color={SB.text} />
-          </button>
+          {!collapsed && (
+            <button
+              onClick={onToggle}
+              className="lg:hidden"
+              style={{ padding: 4, borderRadius: 4, background: "rgba(255,255,255,.06)", border: "none", cursor: "pointer" }}
+            >
+              <X size={14} color={SB.text} />
+            </button>
+          )}
         </div>
 
         {/* Section label */}
-        <div style={{ padding: "14px 16px 6px", ...bc(9, 700, { color: SB.textMuted, letterSpacing: 4, textTransform: "uppercase" }) }}>
-          Navigation
-        </div>
+        {!collapsed && (
+          <div style={{ padding: "14px 16px 6px", ...bc(9, 700, { color: SB.textMuted, letterSpacing: 4, textTransform: "uppercase" }) }}>
+            Navigation
+          </div>
+        )}
 
         {/* Nav items */}
-        <div className="flex-1 overflow-y-auto" style={{ padding: "0 8px 12px" }}>
+        <div className="flex-1 overflow-y-auto overflow-x-hidden" style={{ padding: collapsed ? "12px 8px" : "0 8px 12px" }}>
           <nav style={{ display: "flex", flexDirection: "column", gap: 2 }}>
             {navlinks.length > 0 ? (
               navlinks.map((item) =>
                 "items" in item ? renderDropdown(item) : renderMenuItem(item)
               )
-            ) : (
+            ) : !collapsed ? (
               <div style={{ textAlign: "center", padding: "16px 0", ...ba(12, 400, { color: SB.textMuted }) }}>
                 No menu items available
               </div>
-            )}
+            ) : null}
           </nav>
         </div>
 
@@ -318,17 +441,22 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen = true, onToggle }) => {
           style={{ padding: "10px 12px", borderTop: `1px solid ${SB.border}`, cursor: "pointer" }}
         >
           <div style={{
-            display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 4,
+            display: "flex", alignItems: "center", justifyContent: collapsed ? "center" : "flex-start",
+            gap: collapsed ? 0 : 10, padding: collapsed ? "10px 0" : "10px 12px", borderRadius: 4,
             background: "rgba(232,98,26,.08)", border: `1px solid rgba(232,98,26,.2)`,
             transition: "background .15s",
-          }}>
+          }}
+            title={collapsed ? `${displayName} · ${displayEmail}` : undefined}
+          >
             <div style={{ width: 32, height: 32, borderRadius: "50%", background: ORG, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
               <User size={15} color="#fff" />
             </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ ...ba(12, 600, { color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }) }}>{displayName}</div>
-              <div style={{ ...ba(10, 400, { color: "rgba(232,98,26,.8)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }) }}>{displayEmail}</div>
-            </div>
+            {!collapsed && (
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ ...ba(12, 600, { color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }) }}>{displayName}</div>
+                <div style={{ ...ba(10, 400, { color: "rgba(232,98,26,.8)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }) }}>{displayEmail}</div>
+              </div>
+            )}
           </div>
         </div>
       </div>

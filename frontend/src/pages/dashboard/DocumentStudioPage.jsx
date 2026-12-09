@@ -1683,7 +1683,8 @@ function mountDocumentStudio() {
       const custom = templates.filter((t) => !t.isPredefined);
       if (!custom.length) { host.innerHTML = ''; return; }
       host.innerHTML = `<p class="hint" style="padding-left:0;">My Templates</p>` + custom.map((t) => `
-        <div class="gallery-card" data-custom-tpl="${t.id}">
+        <div class="gallery-card" data-custom-tpl="${t.id}" style="position:relative;">
+          <button type="button" class="tpl-delete-btn" data-delete-tpl="${t.id}" title="Delete template">✕</button>
           <div class="thumb" style="background:linear-gradient(120deg,#0e1a24,#1a2c3d);">${t.name}</div>
           <div class="name">${t.name}</div>
           <div class="desc">Saved template</div>
@@ -1695,6 +1696,19 @@ function mountDocumentStudio() {
           loadDocumentData(full.data);
           currentDocumentId = null;
           currentDocumentName = full.name;
+        });
+      });
+      host.querySelectorAll('[data-delete-tpl]').forEach((btn) => {
+        btn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          if (!confirm('Delete this template? This cannot be undone.')) return;
+          try {
+            await window.__docStudioApi.deleteTemplate(btn.dataset.deleteTpl);
+            showToast('success', 'Template deleted ✓');
+            await loadCustomTemplatesIntoGallery();
+          } catch (err) {
+            showToast('error', err.message || 'Failed to delete template');
+          }
         });
       });
     } catch {

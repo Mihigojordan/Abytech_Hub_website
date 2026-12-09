@@ -10,25 +10,30 @@
   .doc-studio-page[data-theme="dark"] { --app-bg:#0b1218; --app-panel:#121b23; --app-border:rgba(255,255,255,.1); --app-text:#f2f2f2; --app-text2:rgba(242,242,242,.6); --app-text3:rgba(242,242,242,.35); }
 
   .doc-studio-page, .doc-studio-page *, .doc-studio-page *::before, .doc-studio-page *::after { box-sizing: border-box; }
-  .doc-studio-page { min-height: 100%; }
+  /* App-shell layout: the page itself never scrolls — only the canvas
+     (.preview-wrap) and the sidebar scroll internally, so the topbar and
+     format toolbar always stay in view. */
+  .doc-studio-page { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
   .doc-studio-page { margin: 0; background: var(--app-bg); color: var(--app-text); font-family: 'Barlow', sans-serif; }
   .doc-studio-page .bb { font-family: 'Bebas Neue', sans-serif; } .doc-studio-page .bc { font-family: 'Barlow Condensed', sans-serif; }
 
-  .doc-studio-page .topbar { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 20px; border-bottom:1px solid var(--app-border); background:var(--app-panel); position:sticky; top:0; z-index:40; flex-wrap:wrap; }
+  .doc-studio-page .topbar { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 20px; border-bottom:1px solid var(--app-border); background:var(--app-panel); z-index:40; flex-wrap:wrap; flex-shrink:0; }
   .doc-studio-page .topbar h1 { margin:0; font-size:20px; letter-spacing:1px; }
   .doc-studio-page .topbar p { margin:1px 0 0; font-size:11px; color:var(--app-text2); font-family:'Barlow Condensed', sans-serif; }
-  .doc-studio-page .topbar .actions { display:flex; gap:8px; align-items:center; }
+  .doc-studio-page .topbar .actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 
   .doc-studio-page .btn { padding:9px 16px; border-radius:4px; border:1px solid var(--app-border); background:var(--app-panel); color:var(--app-text); font-size:12.5px; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px; font-family:'Barlow Condensed', sans-serif; letter-spacing:.5px; }
   .doc-studio-page .btn:hover { border-color: var(--org); }
   .doc-studio-page .btn.primary { background:var(--org); border-color:var(--org); color:#fff; font-family:'Bebas Neue',sans-serif; font-size:14px; letter-spacing:1.5px; }
   .doc-studio-page .btn.primary:disabled { opacity:.6; cursor:default; }
 
-  .doc-studio-page .layout { display:grid; grid-template-columns:270px 1fr; min-height:calc(100% - 58px); }
+  .doc-studio-page .format-toolbar { flex-shrink:0; }
+
+  .doc-studio-page .layout { display:grid; grid-template-columns:270px 1fr; flex:1; min-height:0; }
   @media (max-width:980px){ .doc-studio-page .layout{ grid-template-columns:1fr; } }
 
-  .doc-studio-page .sidebar { background:var(--app-panel); border-right:1px solid var(--app-border); overflow-y:auto; max-height:calc(100vh - 58px); }
-  @media (max-width:980px){ .doc-studio-page .sidebar{ max-height:none; border-right:none; border-bottom:1px solid var(--app-border); } }
+  .doc-studio-page .sidebar { background:var(--app-panel); border-right:1px solid var(--app-border); overflow-y:auto; min-height:0; }
+  @media (max-width:980px){ .doc-studio-page .sidebar{ border-right:none; border-bottom:1px solid var(--app-border); } }
 
   .doc-studio-page .tabs { display:flex; border-bottom:1px solid var(--app-border); }
   .doc-studio-page .tabs button { flex:1; padding:11px 6px; background:none; border:none; cursor:pointer; color:var(--app-text2); font-family:'Barlow Condensed',sans-serif; font-size:11.5px; font-weight:700; letter-spacing:1px; text-transform:uppercase; border-bottom:2px solid transparent; }
@@ -42,6 +47,13 @@
   .doc-studio-page .gallery-card .name { font-size:12.5px; font-weight:700; }
   .doc-studio-page .gallery-card .desc { font-size:10.5px; color:var(--app-text2); margin-top:2px; line-height:1.4; }
   .doc-studio-page .gallery-card.selected { border-color:var(--org); box-shadow:0 0 0 1px var(--org); }
+  .doc-studio-page .tpl-delete-btn {
+    position:absolute; top:6px; right:6px; z-index:2; width:20px; height:20px; border-radius:50%;
+    border:1px solid rgba(255,255,255,.3); background:rgba(14,26,36,.75); color:#fff; font-size:11px;
+    line-height:1; cursor:pointer; display:flex; align-items:center; justify-content:center; opacity:0; transition:opacity .15s, background .15s;
+  }
+  .doc-studio-page .gallery-card:hover .tpl-delete-btn { opacity:1; }
+  .doc-studio-page .tpl-delete-btn:hover { background:#e84040; border-color:#e84040; }
 
   .doc-studio-page .insert-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   .doc-studio-page .insert-btn { padding:12px 8px; border:1px dashed var(--app-border); border-radius:6px; background:none; cursor:pointer; color:var(--app-text2); font-size:11px; font-family:'Barlow Condensed',sans-serif; font-weight:600; text-align:center; }
@@ -238,7 +250,7 @@
   .doc-studio-page .hint-toggle input { width:15px; height:15px; cursor:pointer; }
 
   /* ───────── Format toolbar (Google-Docs style) ───────── */
-  .doc-studio-page .format-toolbar { display:flex; align-items:center; gap:4px; flex-wrap:wrap; padding:6px 14px; background:var(--app-panel); border-bottom:1px solid var(--app-border); position:sticky; top:57px; z-index:30; }
+  .doc-studio-page .format-toolbar { display:flex; align-items:center; gap:4px; flex-wrap:wrap; padding:6px 14px; background:var(--app-panel); border-bottom:1px solid var(--app-border); z-index:30; }
   .doc-studio-page .ft-group { display:flex; align-items:center; gap:2px; padding:0 6px; border-right:1px solid var(--app-border); }
   .doc-studio-page .ft-group:last-child { border-right:none; }
   .doc-studio-page .ft-btn { width:30px; height:30px; border:none; background:none; border-radius:4px; cursor:pointer; color:var(--app-text); font-size:14px; display:flex; align-items:center; justify-content:center; }
