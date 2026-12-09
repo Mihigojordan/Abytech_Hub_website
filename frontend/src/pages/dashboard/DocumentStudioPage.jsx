@@ -906,6 +906,40 @@ function mountDocumentStudio() {
   let sigDrawing = false;
   let signatureWindowMouseUpHandler = null;
 
+  // A drawn signature only fills a small part of the fixed-size canvas; a raw
+  // toDataURL() export keeps all the blank space around the ink, so the mark
+  // ends up floating wherever it was drawn instead of sitting flush on the
+  // sign-off line. Crop to the drawn pixels' bounding box (plus a small
+  // margin) before exporting.
+  function cropCanvasToContent(canvas, padding) {
+    padding = padding === undefined ? 6 : padding;
+    const ctx = canvas.getContext('2d');
+    const { width, height } = canvas;
+    const data = ctx.getImageData(0, 0, width, height).data;
+    let minX = width, minY = height, maxX = -1, maxY = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (data[(y * width + x) * 4 + 3] > 10) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < 0) return canvas.toDataURL('image/png');
+    minX = Math.max(0, minX - padding);
+    minY = Math.max(0, minY - padding);
+    maxX = Math.min(width - 1, maxX + padding);
+    maxY = Math.min(height - 1, maxY + padding);
+    const cropW = maxX - minX + 1;
+    const cropH = maxY - minY + 1;
+    const out = document.createElement('canvas');
+    out.width = cropW; out.height = cropH;
+    out.getContext('2d').drawImage(canvas, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
+    return out.toDataURL('image/png');
+  }
+
   function buildSignatureModal() {
     const overlay = document.createElement('div');
     overlay.className = 'sig-modal-overlay doc-studio-page';
@@ -1005,7 +1039,7 @@ function mountDocumentStudio() {
       if (activeTab === 'draw') {
         const blank = document.createElement('canvas'); blank.width = canvas.width; blank.height = canvas.height;
         if (canvas.toDataURL() === blank.toDataURL()) { alert('Draw a signature first.'); return; }
-        newHTML = `<img class="sig-image" src="${canvas.toDataURL('image/png')}" alt="Signature">`;
+        newHTML = `<img class="sig-image" src="${cropCanvasToContent(canvas)}" alt="Signature">`;
         newClass = prevClass.replace(/\bsig-typed\b/, '').trim();
       } else if (activeTab === 'type') {
         const text = typeInput.value.trim();
