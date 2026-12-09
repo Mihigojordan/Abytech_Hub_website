@@ -1,22 +1,47 @@
 import { useEffect, useRef } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import documentStudioService from '../../services/documentStudioService';
+import logoImg from '../../assets/tran.png';
 import './DocumentStudioPage.css';
 
 export default function DocumentStudioPage() {
   const rootRef = useRef(null);
+  const navigate = useNavigate();
+  const { id } = useParams();
 
   useEffect(() => {
     window.__docStudioApi = documentStudioService;
-    const cleanup = mountDocumentStudio();
+    window.__docStudioNavigateToList = () => navigate('/admin/dashboard/document-studio');
+    let cancelled = false;
+    let cleanup = () => {};
+
+    (async () => {
+      if (id) {
+        try {
+          const existing = await window.__docStudioApi.getDocument(id);
+          if (cancelled) return;
+          window.__docStudioInitialData = existing.data;
+          window.__docStudioInitialDocumentId = existing.id;
+          window.__docStudioInitialDocumentName = existing.name;
+        } catch (err) {
+          console.error('Failed to load document for editing:', err);
+        }
+      }
+      if (cancelled) return;
+      cleanup = mountDocumentStudio();
+    })();
+
     return () => {
+      cancelled = true;
       cleanup();
       delete window.__docStudioApi;
+      delete window.__docStudioNavigateToList;
       delete window.__docStudioInitialData;
       delete window.__docStudioInitialDocumentId;
       delete window.__docStudioInitialDocumentName;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [id]);
 
   return (
     <div className="doc-studio-page" ref={rootRef}>
@@ -26,8 +51,8 @@ export default function DocumentStudioPage() {
           <p>Templates, free-form editing, header/footer themes, image &amp; table tools, real PDF export.</p>
         </div>
         <div className="actions">
+          <button type="button" className="btn" onClick={() => navigate('/admin/dashboard/document-studio')}>← Back</button>
           <button type="button" className="btn" id="fitBtn">⤢ Fit width</button>
-          <button type="button" className="btn" id="myDocsBtn">📄 My Documents</button>
           <button type="button" className="btn" id="saveTemplateBtn">⭐ Save as Template</button>
           <button type="button" className="btn" id="saveBtn">💾 Save</button>
           <button type="button" className="btn" id="sendEmailBtn">✉ Send Email</button>
@@ -168,17 +193,6 @@ export default function DocumentStudioPage() {
           </div>
         </div>
       </div>
-
-      <div className="sig-modal-overlay" id="docsModalOverlay">
-        <div className="sig-modal" style={{ width: 560 }}>
-          <h3>MY DOCUMENTS</h3>
-          <div className="docs-list-host" id="docsListHost"></div>
-          <div className="sig-modal-actions">
-            <button type="button" className="btn" id="docsCloseBtn">Close</button>
-            <span />
-          </div>
-        </div>
-      </div>
     </div>
   );
 }
@@ -209,7 +223,7 @@ function mountDocumentStudio() {
   function buildHeader(pairId) {
     const common = `
       <div class="top-row">
-        <div class="badge"><svg width="28" height="28" viewBox="0 0 40 40"><circle cx="20" cy="20" r="19" fill="none" stroke="#1a5c78" stroke-width="2"/><text x="20" y="27" text-anchor="middle" font-family="Bebas Neue, sans-serif" font-size="17" fill="#1a5c78">A</text><text x="27" y="27" text-anchor="middle" font-family="Bebas Neue, sans-serif" font-size="17" fill="#e8621a">T</text></svg></div>
+        <div class="badge"><img src="${logoImg}" alt="AbyTech Hub" style="width:100%;height:100%;object-fit:contain;border-radius:50%;" /></div>
         <div>
           <div class="wordmark" contenteditable="true">ABY<span>TECH</span> HUB</div>
           <div class="tagline" contenteditable="true">Technology · Innovation</div>
@@ -248,7 +262,7 @@ function mountDocumentStudio() {
       return `<div class="doc-header rr on-dark" style="background:#0a1420; color:#fff;">
         <div class="rr-scan"></div><div class="rr-ring"></div><div class="rr-ring2"></div>
         <div class="top-row">
-          <div class="badge"><svg width="28" height="28" viewBox="0 0 40 40"><circle cx="20" cy="20" r="19" fill="none" stroke="#1a5c78" stroke-width="2"/><text x="20" y="27" text-anchor="middle" font-family="Bebas Neue, sans-serif" font-size="17" fill="#1a5c78">A</text><text x="27" y="27" text-anchor="middle" font-family="Bebas Neue, sans-serif" font-size="17" fill="#e8621a">T</text></svg></div>
+          <div class="badge"><img src="${logoImg}" alt="AbyTech Hub" style="width:100%;height:100%;object-fit:contain;border-radius:50%;" /></div>
           <div><div class="wordmark" contenteditable="true">ABY<span>TECH</span> HUB</div><div class="tagline" contenteditable="true">Technology · Innovation</div></div>
           <div class="contact-block" contenteditable="true">Kigali, Rwanda<br>info@abytechhub.com<br>+250 792 888 980</div>
         </div>
@@ -263,7 +277,7 @@ function mountDocumentStudio() {
       return `<div class="doc-header bp on-dark" style="background:#0a1420; color:#fff;">
         <div class="bp-grid"></div><div class="bp-circle"></div>
         <div class="top-row">
-          <div class="badge"><svg width="28" height="28" viewBox="0 0 40 40"><circle cx="20" cy="20" r="19" fill="none" stroke="#1a5c78" stroke-width="2"/><text x="20" y="27" text-anchor="middle" font-family="Bebas Neue, sans-serif" font-size="17" fill="#1a5c78">A</text><text x="27" y="27" text-anchor="middle" font-family="Bebas Neue, sans-serif" font-size="17" fill="#e8621a">T</text></svg></div>
+          <div class="badge"><img src="${logoImg}" alt="AbyTech Hub" style="width:100%;height:100%;object-fit:contain;border-radius:50%;" /></div>
           <div><div class="wordmark" contenteditable="true">ABY<span>TECH</span> HUB</div><div class="tagline" contenteditable="true">Technology · Innovation</div></div>
           <div class="contact-block" contenteditable="true">Kigali, Rwanda<br>info@abytechhub.com<br>+250 792 888 980</div>
         </div>
@@ -281,7 +295,7 @@ function mountDocumentStudio() {
     // serif-elegance
     return `<div class="doc-header se">
       <div class="se-ink">
-        <div class="badge se-badge"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="19" fill="none" stroke="#1a5c78" stroke-width="2"/><text x="20" y="27" text-anchor="middle" font-family="Bebas Neue, sans-serif" font-size="17" fill="#1a5c78">A</text><text x="27" y="27" text-anchor="middle" font-family="Bebas Neue, sans-serif" font-size="17" fill="#e8621a">T</text></svg></div>
+        <div class="badge se-badge"><img src="${logoImg}" alt="AbyTech Hub" style="width:100%;height:100%;object-fit:contain;border-radius:50%;" /></div>
         <div class="se-kicker">Abytech Hub</div>
         <div class="se-ink-h" contenteditable="true">Document<em>Prepared</em></div>
         <div class="se-rule"></div>
@@ -1607,6 +1621,7 @@ function mountDocumentStudio() {
         currentDocumentId = created.id;
       }
       showToast('success', 'Saved ✓');
+      setTimeout(() => { window.__docStudioNavigateToList && window.__docStudioNavigateToList(); }, 700);
     } catch (err) {
       showToast('error', err.message || 'Failed to save document');
     }
@@ -1687,53 +1702,13 @@ function mountDocumentStudio() {
     }
   }
 
-  async function openMyDocuments() {
-    const host = document.getElementById('docsListHost');
-    host.innerHTML = '<p class="hint">Loading…</p>';
-    document.getElementById('docsModalOverlay').classList.add('show');
-    try {
-      const result = await window.__docStudioApi.getDocuments();
-      const docs = result.data || [];
-      if (!docs.length) { host.innerHTML = '<p class="hint">No saved documents yet.</p>'; return; }
-      host.innerHTML = docs.map((d) => `
-        <div class="docs-list-row" data-doc="${d.id}">
-          <div>
-            <div class="docs-list-name">${d.name}</div>
-            <div class="docs-list-meta">${d.status} · ${new Date(d.updatedAt).toLocaleDateString()}</div>
-          </div>
-          <div class="docs-list-actions">
-            <button type="button" class="btn" data-open="${d.id}">Open</button>
-            <button type="button" class="btn" data-delete="${d.id}">Delete</button>
-          </div>
-        </div>
-      `).join('');
-      host.querySelectorAll('[data-open]').forEach((btn) => btn.addEventListener('click', async () => {
-        const full = await window.__docStudioApi.getDocument(btn.dataset.open);
-        loadDocumentData(full.data);
-        currentDocumentId = full.id;
-        currentDocumentName = full.name;
-        document.getElementById('docsModalOverlay').classList.remove('show');
-      }));
-      host.querySelectorAll('[data-delete]').forEach((btn) => btn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        if (!confirm('Delete this document?')) return;
-        await window.__docStudioApi.deleteDocument(btn.dataset.delete);
-        openMyDocuments();
-      }));
-    } catch (err) {
-      host.innerHTML = `<p class="hint">Failed to load: ${err.message}</p>`;
-    }
-  }
-  document.getElementById('myDocsBtn').addEventListener('click', openMyDocuments);
-  document.getElementById('docsCloseBtn').addEventListener('click', () => {
-    document.getElementById('docsModalOverlay').classList.remove('show');
-  });
-
   /* ════════════════════════ INIT ════════════════════════ */
   renderTemplateGallery();
   renderInsertGrid();
   addPage('dark-slash');
-  loadTemplate('invoice', { skipHistory: true });
+  if (!window.__docStudioInitialData) {
+    loadTemplate('invoice', { skipHistory: true });
+  }
   pageHistories.get(activePageId).undo.length = 0;
   updateUndoRedoButtons();
 

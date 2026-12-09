@@ -44,6 +44,8 @@ const AiPredictionsPage = lazy(() => import("../pages/dashboard/AiPredictionsPag
 const SalesInternManagement = lazy(() => import("../pages/dashboard/SalesInternManagement"));
 const SalesInternDetailPage = lazy(() => import("../pages/dashboard/SalesInternDetailPage"));
 const DocumentStudioPage = lazy(() => import("../pages/dashboard/DocumentStudioPage"));
+const DocumentStudioManagement = lazy(() => import("../pages/dashboard/DocumentStudioManagement"));
+const DocumentStudioViewPage = lazy(() => import("../pages/dashboard/DocumentStudioViewPage"));
 
 const adminRoutes = [
   {
@@ -100,7 +102,10 @@ const adminRoutes = [
           // Personal, per-admin locker — every admin gets their own vault.
           { path: "password-locker", element: <SW><PasswordVaultPage /></SW> },
           { path: "data-export", element: <PermissionRoute permission="data_export_management"><SW><DataExportPage /></SW></PermissionRoute> },
-          { path: "document-studio", element: <PermissionRoute permission="document_studio_management"><SW><DocumentStudioPage /></SW></PermissionRoute> },
+          { path: "document-studio", element: <PermissionRoute permission="document_studio_management"><SW><DocumentStudioManagement /></SW></PermissionRoute> },
+          { path: "document-studio/create", element: <PermissionRoute permission="document_studio_management"><SW><DocumentStudioPage /></SW></PermissionRoute> },
+          { path: "document-studio/edit/:id", element: <PermissionRoute permission="document_studio_management"><SW><DocumentStudioPage /></SW></PermissionRoute> },
+          { path: "document-studio/view/:id", element: <PermissionRoute permission="document_studio_management"><SW><DocumentStudioViewPage /></SW></PermissionRoute> },
         ],
       },
     ],

@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
+import * as path from 'path';
+import * as fs from 'fs';
 import { DocBlock, DocPage, DocStudioData, ThemePairId } from './types';
+
+const LOGO_PATH = path.join(process.cwd(), 'src', 'assets', 'logo.png');
 
 const ORG = '#e8621a';
 const TEAL = '#1a5c78';
@@ -117,11 +121,19 @@ export class DocumentRendererService {
       doc.restore();
     }
 
-    // circular logo badge
+    // circular logo badge — the real AbyTech Hub mark
     const badgeCx = MARGIN + 22; const badgeCy = 40;
-    doc.circle(badgeCx, badgeCy, 22).fillAndStroke('#ffffff', theme.textColor === '#ffffff' ? '#ffffff' : theme.accentColor);
-    doc.fontSize(14).font('Helvetica-Bold').fillColor(TEAL).text('A', badgeCx - 10, badgeCy - 7, { width: 10, align: 'center' });
-    doc.fillColor(ORG).text('T', badgeCx + 1, badgeCy - 7, { width: 10, align: 'center' });
+    if (fs.existsSync(LOGO_PATH)) {
+      doc.save();
+      doc.circle(badgeCx, badgeCy, 22).fill('#ffffff');
+      doc.circle(badgeCx, badgeCy, 20).clip();
+      doc.image(LOGO_PATH, badgeCx - 20, badgeCy - 20, { width: 40, height: 40 });
+      doc.restore();
+    } else {
+      doc.circle(badgeCx, badgeCy, 22).fillAndStroke('#ffffff', theme.textColor === '#ffffff' ? '#ffffff' : theme.accentColor);
+      doc.fontSize(14).font('Helvetica-Bold').fillColor(TEAL).text('A', badgeCx - 10, badgeCy - 7, { width: 10, align: 'center' });
+      doc.fillColor(ORG).text('T', badgeCx + 1, badgeCy - 7, { width: 10, align: 'center' });
+    }
 
     // wordmark + tagline
     doc.fillColor(theme.textColor).fontSize(15).font('Helvetica-Bold')
