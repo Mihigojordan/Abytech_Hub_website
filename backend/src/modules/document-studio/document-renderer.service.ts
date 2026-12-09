@@ -257,9 +257,15 @@ export class DocumentRendererService {
         const buf = dataUrlToBuffer(block.src);
         if (buf) {
           const w = Math.min(block.widthPx || 260, W);
+          const h = block.heightPx;
           try {
-            doc.image(buf, MARGIN, doc.y, { width: w });
-            doc.y += w * 0.6; // approximate — pdfkit auto-scales height by aspect ratio internally
+            if (h) {
+              doc.image(buf, MARGIN, doc.y, { width: w, height: h });
+              doc.y += h;
+            } else {
+              doc.image(buf, MARGIN, doc.y, { width: w });
+              doc.y += w * 0.6; // approximate — pdfkit auto-scales height by aspect ratio internally
+            }
           } catch {
             /* skip unreadable image data rather than failing the whole PDF */
           }

@@ -30,7 +30,7 @@ export interface DocBlockTotals {
   grandLabel: string;
   grandAmount: string;
 }
-export interface DocBlockImage { type: 'image'; src: string; widthPx?: number }
+export interface DocBlockImage { type: 'image'; src: string; widthPx?: number; heightPx?: number }
 export interface DocBlockSignoff {
   type: 'signoff';
   left: { name: string; caption: string; imageSrc?: string };

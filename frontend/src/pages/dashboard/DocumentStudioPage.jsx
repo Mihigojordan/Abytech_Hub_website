@@ -399,6 +399,7 @@ function mountDocumentStudio() {
   }
 
   function switchToPage(pageId) {
+    clearSelection();
     document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.dataset.pageId === pageId));
     activePageId = pageId;
     renderPageTabs();
@@ -600,6 +601,7 @@ function mountDocumentStudio() {
     });
     wrap.querySelector('[data-act="del"]').addEventListener('click', () => {
       const parent = wrap.parentNode; const next = wrap.nextSibling; const id = pid();
+      if (selectedBlockWrap === wrap) clearSelection();
       wrap.remove();
       pushCommand(id, { undo: () => parent.insertBefore(wrap, next), redo: () => wrap.remove() });
     });
@@ -759,10 +761,8 @@ function mountDocumentStudio() {
         const oldChildren = Array.from(el.childNodes);
         const box = document.createElement('div'); box.className = 'img-box';
         const img = document.createElement('img'); img.src = ev.target.result; img.style.width = '320px';
-        const handle = document.createElement('div'); handle.className = 'img-resize-handle';
-        box.appendChild(img); box.appendChild(handle);
+        box.appendChild(img);
         el.innerHTML = ''; el.appendChild(box);
-        attachResize(handle, img);
         pushCommand(pidOf(el), {
           undo: () => { el.innerHTML = ''; oldChildren.forEach((n) => el.appendChild(n)); },
           redo: () => { el.innerHTML = ''; el.appendChild(box); },
@@ -773,20 +773,6 @@ function mountDocumentStudio() {
     el.appendChild(prompt_); el.appendChild(input);
     return wrapBlock(el);
   }
-  function attachResize(handle, img) {
-    handle.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      const startX = e.clientX; const startWidth = img.getBoundingClientRect().width;
-      function onMove(ev) {
-        const delta = ev.clientX - startX;
-        const newWidth = Math.max(60, Math.min(760, startWidth + delta));
-        img.style.width = newWidth + 'px';
-      }
-      function onUp() { document.removeEventListener('pointermove', onMove); document.removeEventListener('pointerup', onUp); }
-      document.addEventListener('pointermove', onMove); document.addEventListener('pointerup', onUp);
-    });
-  }
-
   /* ════════════════════════ SIGNATURE CAPTURE ════════════════════════ */
   let sigModalTargetEl = null;
   let sigDrawCtx = null;
@@ -973,6 +959,109 @@ function mountDocumentStudio() {
     return wrapBlock(el);
   }
 
+  /* ════════════════════════ SELECTION BOX (Figma-style bounds + resize handles) ════════════════════════ */
+  let selectedBlockWrap = null;
+
+  function clearSelection() {
+    if (selectedBlockWrap) {
+      selectedBlockWrap.classList.remove('selected');
+      const box = selectedBlockWrap.querySelector(':scope > .selection-box');
+      if (box) box.remove();
+    }
+    selectedBlockWrap = null;
+  }
+
+  function getResizableTarget(wrap) {
+    const content = wrap.children[1];
+    if (!content) return null;
+    if (content.classList.contains('b-image')) {
+      const img = content.querySelector('img');
+      return img ? { el: img, axes: 'both' } : null;
+    }
+    if (content.classList.contains('b-spacer')) {
+      return { el: content, axes: 'vertical' };
+    }
+    return null;
+  }
+
+  function selectBlock(wrap) {
+    if (selectedBlockWrap === wrap) return;
+    clearSelection();
+    if (!wrap) return;
+    selectedBlockWrap = wrap;
+    wrap.classList.add('selected');
+
+    const resizable = getResizableTarget(wrap);
+    const box = document.createElement('div');
+    box.className = 'selection-box';
+
+    const handleDefs = !resizable ? []
+      : resizable.axes === 'vertical' ? [['n', 'vertical'], ['s', 'vertical']]
+      : [['nw', 'both'], ['n', 'vertical'], ['ne', 'both'], ['e', 'horizontal'], ['se', 'both'], ['s', 'vertical'], ['sw', 'both'], ['w', 'horizontal']];
+
+    handleDefs.forEach(([dir, axis]) => {
+      const handle = document.createElement('div');
+      handle.className = `selection-handle ${dir}`;
+      handle.addEventListener('pointerdown', (e) => startResize(e, wrap, resizable.el, dir, axis));
+      box.appendChild(handle);
+    });
+
+    wrap.appendChild(box);
+  }
+
+  function startResize(e, wrap, el, dir, axis) {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX; const startY = e.clientY;
+    const rect = el.getBoundingClientRect();
+    const startWidth = rect.width; const startHeight = rect.height;
+    const prevWidth = el.style.width; const prevHeight = el.style.height;
+
+    function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+    function onMove(ev) {
+      const dx = ev.clientX - startX; const dy = ev.clientY - startY;
+      if (axis === 'horizontal' || axis === 'both') {
+        const sign = dir.includes('w') ? -1 : 1;
+        el.style.width = clamp(startWidth + dx * sign, 40, 800) + 'px';
+      }
+      if (axis === 'vertical' || axis === 'both') {
+        const sign = dir.includes('n') ? -1 : 1;
+        el.style.height = clamp(startHeight + dy * sign, el.classList.contains('b-spacer') ? 4 : 40, 900) + 'px';
+      }
+    }
+    function onUp() {
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onUp);
+      const newWidth = el.style.width; const newHeight = el.style.height;
+      if (newWidth === prevWidth && newHeight === prevHeight) return;
+      pushCommand(pidOf(wrap), {
+        undo: () => { el.style.width = prevWidth; el.style.height = prevHeight; },
+        redo: () => { el.style.width = newWidth; el.style.height = newHeight; },
+      });
+    }
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
+  }
+
+  function onPagesWrapSelectClick(e) {
+    const handle = e.target.closest('.selection-handle');
+    if (handle) return; // handled by its own pointerdown listener
+    const wrap = e.target.closest('.block-wrap');
+    selectBlock(wrap || null);
+  }
+  document.getElementById('pagesWrap').addEventListener('mousedown', onPagesWrapSelectClick);
+
+  function onDocumentMousedownClearSelection(e) {
+    if (!e.target.closest('.block-wrap') && !e.target.closest('.selection-handle')) clearSelection();
+  }
+  document.addEventListener('mousedown', onDocumentMousedownClearSelection);
+
+  function onEscapeClearSelection(e) {
+    if (e.key === 'Escape') clearSelection();
+  }
+  document.addEventListener('keydown', onEscapeClearSelection);
+
   /* ════════════════════════ DRAG REORDER ════════════════════════ */
   let dragSrc = null;
   function clearDragMarkers() {
@@ -1076,7 +1165,13 @@ function mountDocumentStudio() {
         makeTwoCol({ leftEyebrow: 'Prepared By', leftName: 'Abytech Hub Ltd', leftDetail: 'Kigali, Rwanda<br>info@abytechhub.com',
           rightEyebrow: 'Prepared For', rightName: 'Client Name', rightDetail: 'client@example.com' }),
         makeCallout('<b>Scope:</b> This proposal covers design, development and a 3-month support window.'),
-        makeTable(4, 2, ['Phase', 'Deliverable']),
+        (() => { const b = makeTable(4, 2, ['Phase', 'Deliverable']);
+          const t = b.querySelector('table');
+          t.rows[1].cells[0].textContent = '1. Discovery & Scoping'; t.rows[1].cells[1].textContent = 'Requirements review, sitemap and project plan';
+          t.rows[2].cells[0].textContent = '2. Design'; t.rows[2].cells[1].textContent = 'Homepage & inner-page UI mockups, brand assets';
+          t.rows[3].cells[0].textContent = '3. Development'; t.rows[3].cells[1].textContent = 'Front-end build, CMS integration, QA testing';
+          t.rows[4].cells[0].textContent = '4. Launch & Handover'; t.rows[4].cells[1].textContent = 'Deployment, training and 3-month support window';
+          return b; })(),
         makeTotals(),
         makeSignoff({ leftCaption: 'Authorised Signature — CEO, Abytech Hub', rightCaption: 'Client Acceptance' }),
       ] },
@@ -1178,6 +1273,7 @@ function mountDocumentStudio() {
     opts = opts || {};
     const tpl = TEMPLATES.find((t) => t.id === id);
     if (!tpl) return;
+    clearSelection();
     const pageId = activePageId;
     const oldChildren = bodyBlocksEl() ? Array.from(bodyBlocksEl().children) : [];
 
@@ -1418,7 +1514,11 @@ function mountDocumentStudio() {
     if (content.classList.contains('b-image')) {
       const img = content.querySelector('img');
       if (!img) return null;
-      return { type: 'image', src: img.src, widthPx: parseInt(img.style.width, 10) || undefined };
+      return {
+        type: 'image', src: img.src,
+        widthPx: parseInt(img.style.width, 10) || undefined,
+        heightPx: parseInt(img.style.height, 10) || undefined,
+      };
     }
     if (content.classList.contains('b-signoff')) {
       const sigs = content.querySelectorAll('.sig');
@@ -1509,10 +1609,9 @@ function mountDocumentStudio() {
           const content = block.children[1];
           const box = document.createElement('div'); box.className = 'img-box';
           const img = document.createElement('img'); img.src = b.src; img.style.width = (b.widthPx || 320) + 'px';
-          const handle = document.createElement('div'); handle.className = 'img-resize-handle';
-          box.appendChild(img); box.appendChild(handle);
+          if (b.heightPx) img.style.height = b.heightPx + 'px';
+          box.appendChild(img);
           content.innerHTML = ''; content.appendChild(box);
-          attachResize(handle, img);
         }
         return block;
       }
@@ -1542,6 +1641,7 @@ function mountDocumentStudio() {
   }
 
   function loadDocumentData(data) {
+    clearSelection();
     document.querySelectorAll('.page').forEach((p) => p.remove());
     pagePairMap.clear(); pageNameMap.clear(); pageHistories.clear();
     pageSeq = 0;
@@ -1740,6 +1840,8 @@ function mountDocumentStudio() {
     document.removeEventListener('selectionchange', onSelectionChange);
     document.removeEventListener('keydown', onGlobalKeydown);
     document.removeEventListener('click', onDocumentClickClosePopovers);
+    document.removeEventListener('mousedown', onDocumentMousedownClearSelection);
+    document.removeEventListener('keydown', onEscapeClearSelection);
     if (signatureWindowMouseUpHandler) window.removeEventListener('mouseup', signatureWindowMouseUpHandler);
     const sigOverlay = document.getElementById('sigModalOverlay');
     if (sigOverlay) sigOverlay.remove();
