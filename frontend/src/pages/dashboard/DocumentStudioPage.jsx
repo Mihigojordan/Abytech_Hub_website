@@ -1,17 +1,31 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import documentStudioService from '../../services/documentStudioService';
 import logoImg from '../../assets/tran.png';
+import { useDashboardTheme } from '../../utils/dashboardTheme';
+import DocumentStudioStartScreen from './DocumentStudioStartScreen';
 import './DocumentStudioPage.css';
 
 export default function DocumentStudioPage() {
   const rootRef = useRef(null);
   const navigate = useNavigate();
   const { id } = useParams();
+  const { isDark } = useDashboardTheme();
+  // Editing an existing document skips straight to the editor; creating a new
+  // one starts on the Google-Docs-style gallery until a layout is chosen.
+  const [mode, setMode] = useState(id ? 'editor' : 'start');
+  const [startChoice, setStartChoice] = useState(null);
+
+  function handleStartChoice(choice) {
+    setStartChoice(choice);
+    setMode('editor');
+  }
 
   useEffect(() => {
+    if (mode !== 'editor') return undefined;
     window.__docStudioApi = documentStudioService;
     window.__docStudioNavigateToList = () => navigate('/admin/dashboard/document-studio');
+    window.__docStudioStartTemplateId = startChoice?.type === 'template' ? startChoice.templateId : null;
     let cancelled = false;
     let cleanup = () => {};
 
@@ -36,15 +50,20 @@ export default function DocumentStudioPage() {
       cleanup();
       delete window.__docStudioApi;
       delete window.__docStudioNavigateToList;
+      delete window.__docStudioStartTemplateId;
       delete window.__docStudioInitialData;
       delete window.__docStudioInitialDocumentId;
       delete window.__docStudioInitialDocumentName;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, mode]);
+
+  if (mode === 'start') {
+    return <DocumentStudioStartScreen onChoose={handleStartChoice} />;
+  }
 
   return (
-    <div className="doc-studio-page" ref={rootRef}>
+    <div className="doc-studio-page ds-root" data-theme={isDark ? 'dark' : 'light'} ref={rootRef}>
       <div className="topbar">
         <div>
           <h1 className="bb">ABYTECH HUB — DOCUMENT STUDIO</h1>
@@ -52,6 +71,10 @@ export default function DocumentStudioPage() {
         </div>
         <div className="actions">
           <button type="button" className="btn" onClick={() => navigate('/admin/dashboard/document-studio')}>← Back</button>
+          <span id="saveStatus" className="save-status">All changes saved</span>
+          <label className="autosave-toggle" title="Automatically save to the server every 20 seconds">
+            <input type="checkbox" id="autoSaveToggle" /> Auto-save
+          </label>
           <button type="button" className="btn" id="fitBtn">⤢ Fit width</button>
           <button type="button" className="btn" id="saveTemplateBtn">⭐ Save as Template</button>
           <button type="button" className="btn" id="saveBtn">💾 Save</button>
@@ -173,8 +196,10 @@ export default function DocumentStudioPage() {
       <div className="ds-toast" id="dsToast"></div>
 
       <div className="sig-modal-overlay" id="emailModalOverlay">
-        <div className="sig-modal">
-          <h3>SEND BY EMAIL</h3>
+        <div className="sig-modal email-modal">
+          <div className="email-modal-icon">✉</div>
+          <h3>Send by Email</h3>
+          <p className="email-modal-sub">Sends a PDF copy of this document as an attachment.</p>
           <div className="field">
             <label htmlFor="emailToInput">Recipient</label>
             <input type="email" className="sig-type-input" id="emailToInput" placeholder="client@example.com" />
@@ -185,11 +210,26 @@ export default function DocumentStudioPage() {
           </div>
           <div className="field">
             <label htmlFor="emailMessageInput">Message</label>
-            <textarea className="sig-type-input" id="emailMessageInput"></textarea>
+            <textarea className="sig-type-input" id="emailMessageInput" rows={4}></textarea>
           </div>
           <div className="sig-modal-actions">
             <button type="button" className="btn" id="emailCancelBtn">Cancel</button>
-            <button type="button" className="btn primary" id="emailSendBtn">Send</button>
+            <button type="button" className="btn primary" id="emailSendBtn">✉ Send Email</button>
+          </div>
+        </div>
+      </div>
+
+      <div className="sig-modal-overlay" id="applyTemplateModalOverlay">
+        <div className="sig-modal">
+          <h3>Change Layout</h3>
+          <p className="email-modal-sub" id="applyTemplateModalText">Apply this template's layout?</p>
+          <label className="keep-content-check">
+            <input type="checkbox" id="keepContentCheckbox" />
+            Keep my current content — only change the header/footer style
+          </label>
+          <div className="sig-modal-actions">
+            <button type="button" className="btn" id="applyTemplateCancelBtn">Cancel</button>
+            <button type="button" className="btn primary" id="applyTemplateConfirmBtn">Apply</button>
           </div>
         </div>
       </div>
@@ -450,6 +490,7 @@ function mountDocumentStudio() {
     h.undo.push(cmd);
     h.redo.length = 0;
     updateUndoRedoButtons();
+    markDirty();
   }
   function customUndo() {
     const h = pageHistories.get(activePageId);
@@ -458,6 +499,7 @@ function mountDocumentStudio() {
     cmd.undo();
     h.redo.push(cmd);
     updateUndoRedoButtons();
+    markDirty();
   }
   function customRedo() {
     const h = pageHistories.get(activePageId);
@@ -466,6 +508,7 @@ function mountDocumentStudio() {
     cmd.redo();
     h.undo.push(cmd);
     updateUndoRedoButtons();
+    markDirty();
   }
   function pidOf(el) { const p = el.closest('.page'); return p ? p.dataset.pageId : activePageId; }
   function updateUndoRedoButtons() {
@@ -545,6 +588,73 @@ function mountDocumentStudio() {
     if (!opts.silent) renderThemeGallery();
   }
 
+  /* ════════════════════════ HOVER PREVIEWS (templates / themes / insert items) ════════════════════════ */
+  function removeHoverPreview() {
+    const el = document.getElementById('hoverPreviewPopover');
+    if (el) el.remove();
+  }
+  function showHoverPreview(anchorEl, buildNode, scale) {
+    removeHoverPreview();
+    let node;
+    try { node = buildNode(); } catch { return; }
+    if (!node) return;
+    const popover = document.createElement('div');
+    popover.className = 'hover-preview-popover doc-studio-page';
+    popover.id = 'hoverPreviewPopover';
+    const inner = document.createElement('div');
+    inner.className = 'hover-preview-inner';
+    inner.style.transform = `scale(${scale})`;
+    inner.appendChild(node);
+    popover.appendChild(inner);
+    document.body.appendChild(popover);
+
+    const rect = anchorEl.getBoundingClientRect();
+    const naturalWidth = node.offsetWidth || 850;
+    const scaledWidth = naturalWidth * scale;
+    popover.style.width = scaledWidth + 'px';
+    popover.style.maxHeight = '70vh';
+    let left = rect.right + 14;
+    if (left + scaledWidth > window.innerWidth - 10) left = Math.max(10, rect.left - scaledWidth - 14);
+    popover.style.left = left + 'px';
+    popover.style.top = Math.max(10, Math.min(rect.top, window.innerHeight - 10)) + 'px';
+  }
+
+  function buildThemePreviewNode(pair) {
+    const page = document.createElement('div');
+    page.className = 'hover-preview-page';
+    page.style.width = '850px';
+    page.innerHTML = buildHeader(pair.id);
+    const body = document.createElement('div');
+    body.className = 'bodyBlocks';
+    body.appendChild(makeHeading('Sample Heading'));
+    body.appendChild(makeParagraph('This is how body text looks with this header and footer theme.'));
+    page.appendChild(body);
+    page.insertAdjacentHTML('beforeend', buildFooter(pair.id));
+    return page;
+  }
+  function buildTemplatePreviewNode(tpl) {
+    const page = document.createElement('div');
+    page.className = 'hover-preview-page';
+    page.style.width = '850px';
+    page.innerHTML = buildHeader(tpl.pair);
+    const body = document.createElement('div');
+    body.className = 'bodyBlocks';
+    tpl.build().slice(0, 3).forEach((b) => body.appendChild(b));
+    page.appendChild(body);
+    page.insertAdjacentHTML('beforeend', buildFooter(tpl.pair));
+    return page;
+  }
+  function buildInsertPreviewNode(item) {
+    const box = document.createElement('div');
+    box.className = 'hover-preview-page';
+    box.style.width = '500px';
+    const body = document.createElement('div');
+    body.className = 'bodyBlocks';
+    body.appendChild(item.fn());
+    box.appendChild(body);
+    return box;
+  }
+
   function renderThemeGallery() {
     const host = document.getElementById('themeGallery');
     const currentPair = pagePairMap.get(activePageId) || 'dark-slash';
@@ -555,7 +665,12 @@ function mountDocumentStudio() {
         <div class="desc">${p.desc}</div>
       </div>
     `).join('');
-    host.querySelectorAll('[data-pair]').forEach((el) => el.addEventListener('click', () => applyThemePair(el.dataset.pair)));
+    host.querySelectorAll('[data-pair]').forEach((el) => {
+      el.addEventListener('click', () => applyThemePair(el.dataset.pair));
+      const pair = THEME_PAIRS.find((p) => p.id === el.dataset.pair);
+      el.addEventListener('mouseenter', () => showHoverPreview(el, () => buildThemePreviewNode(pair), 0.32));
+      el.addEventListener('mouseleave', removeHoverPreview);
+    });
 
     const role = computePageRoles().get(activePageId);
     const noteHost = document.getElementById('roleNote');
@@ -1062,6 +1177,50 @@ function mountDocumentStudio() {
   }
   document.addEventListener('keydown', onEscapeClearSelection);
 
+  /* ════════════════════════ TEXT EDIT UNDO/REDO (coarse, debounced) ════════════════════════ */
+  // Typing inside any contenteditable field is coalesced into one undo step
+  // per "pause" (800ms of inactivity) rather than per-keystroke, matching
+  // how most editors group typing undo.
+  const TEXT_UNDO_DEBOUNCE_MS = 800;
+  const textEditSnapshots = new Map(); // editable element -> HTML before this edit session
+  const textEditTimers = new Map();    // editable element -> pending commit timeout id
+
+  function commitTextEdit(editable) {
+    const before = textEditSnapshots.get(editable);
+    textEditSnapshots.delete(editable);
+    const timer = textEditTimers.get(editable);
+    if (timer) { clearTimeout(timer); textEditTimers.delete(editable); }
+    if (before === undefined) return;
+    const after = editable.innerHTML;
+    if (before === after) return;
+    const pageId = pidOf(editable);
+    pushCommand(pageId, {
+      undo: () => { editable.innerHTML = before; },
+      redo: () => { editable.innerHTML = after; },
+    });
+  }
+  function onPagesWrapFocusIn(e) {
+    const editable = e.target.closest && e.target.closest('[contenteditable="true"]');
+    if (!editable) return;
+    if (!textEditSnapshots.has(editable)) textEditSnapshots.set(editable, editable.innerHTML);
+  }
+  function onPagesWrapFocusOut(e) {
+    const editable = e.target.closest && e.target.closest('[contenteditable="true"]');
+    if (editable) commitTextEdit(editable);
+  }
+  function onPagesWrapTextInput(e) {
+    const editable = e.target.closest && e.target.closest('[contenteditable="true"]');
+    if (!editable) return;
+    markDirty();
+    if (!textEditSnapshots.has(editable)) textEditSnapshots.set(editable, editable.innerHTML);
+    const existing = textEditTimers.get(editable);
+    if (existing) clearTimeout(existing);
+    textEditTimers.set(editable, setTimeout(() => commitTextEdit(editable), TEXT_UNDO_DEBOUNCE_MS));
+  }
+  document.getElementById('pagesWrap').addEventListener('focusin', onPagesWrapFocusIn);
+  document.getElementById('pagesWrap').addEventListener('focusout', onPagesWrapFocusOut);
+  document.getElementById('pagesWrap').addEventListener('input', onPagesWrapTextInput);
+
   /* ════════════════════════ DRAG REORDER ════════════════════════ */
   let dragSrc = null;
   function clearDragMarkers() {
@@ -1121,14 +1280,16 @@ function mountDocumentStudio() {
     const host = document.getElementById('insertGrid');
     host.innerHTML = INSERT_ITEMS.map((it) => `<button class="insert-btn" data-ins="${it.id}"><span class="ic">${it.ic}</span>${it.label}</button>`).join('');
     host.querySelectorAll('[data-ins]').forEach((btn) => {
+      const item = INSERT_ITEMS.find((i) => i.id === btn.dataset.ins);
       btn.addEventListener('click', () => {
-        const item = INSERT_ITEMS.find((i) => i.id === btn.dataset.ins);
         const node = item.fn();
         const container = bodyBlocksEl();
         const pageId = activePageId;
         container.appendChild(node);
         pushCommand(pageId, { undo: () => node.remove(), redo: () => container.appendChild(node) });
       });
+      btn.addEventListener('mouseenter', () => showHoverPreview(btn, () => buildInsertPreviewNode(item), 0.62));
+      btn.addEventListener('mouseleave', removeHoverPreview);
     });
   }
 
@@ -1261,8 +1422,47 @@ function mountDocumentStudio() {
         <div class="desc">${t.desc}</div>
       </div>
     `).join('');
-    host.querySelectorAll('[data-tpl]').forEach((el) => el.addEventListener('click', () => loadTemplate(el.dataset.tpl)));
+    host.querySelectorAll('[data-tpl]').forEach((el) => {
+      el.addEventListener('click', () => confirmApplyTemplate(el.dataset.tpl));
+      const tpl = TEMPLATES.find((t) => t.id === el.dataset.tpl);
+      el.addEventListener('mouseenter', () => showHoverPreview(el, () => buildTemplatePreviewNode(tpl), 0.32));
+      el.addEventListener('mouseleave', removeHoverPreview);
+    });
   }
+
+  let pendingTemplateId = null;
+  function confirmApplyTemplate(id) {
+    const tpl = TEMPLATES.find((t) => t.id === id);
+    if (!tpl) return;
+    pendingTemplateId = id;
+    document.getElementById('applyTemplateModalText').textContent = `Apply the "${tpl.name}" layout?`;
+    document.getElementById('keepContentCheckbox').checked = false;
+    document.getElementById('applyTemplateModalOverlay').classList.add('show');
+  }
+  document.getElementById('applyTemplateCancelBtn').addEventListener('click', () => {
+    document.getElementById('applyTemplateModalOverlay').classList.remove('show');
+    pendingTemplateId = null;
+  });
+  document.getElementById('applyTemplateModalOverlay').addEventListener('mousedown', (e) => {
+    if (e.target.id === 'applyTemplateModalOverlay') {
+      e.currentTarget.classList.remove('show');
+      pendingTemplateId = null;
+    }
+  });
+  document.getElementById('applyTemplateConfirmBtn').addEventListener('click', () => {
+    const id = pendingTemplateId;
+    const keepContent = document.getElementById('keepContentCheckbox').checked;
+    document.getElementById('applyTemplateModalOverlay').classList.remove('show');
+    pendingTemplateId = null;
+    const tpl = TEMPLATES.find((t) => t.id === id);
+    if (!tpl) return;
+    if (keepContent) {
+      applyThemePair(tpl.pair);
+      showToast('success', `Applied "${tpl.name}" style ✓`);
+    } else {
+      loadTemplate(id);
+    }
+  });
   const DOC_WORDS = {
     invoice: ['IN', 'VOICE'], receipt: ['RE', 'CEIPT'], proposal: ['PRO', 'POSAL'],
     letter: ['LE', 'TTER'], certificate: ['CERTIFI', 'CATE'],
@@ -1679,6 +1879,86 @@ function mountDocumentStudio() {
   let currentDocumentId = window.__docStudioInitialDocumentId || null;
   let currentDocumentName = window.__docStudioInitialDocumentName || 'Untitled Document';
 
+  /* ───────── Local draft persistence (survives a refresh) + dirty tracking + auto-save ───────── */
+  let isDirty = false;
+  let isSaving = false;
+  let draftSaveTimer = null;
+  let autoSaveTimer = null;
+  let autoSaveEnabled = localStorage.getItem('docStudioAutoSaveEnabled') !== '0';
+
+  function draftKey() { return `docStudioDraft:${currentDocumentId || 'new'}`; }
+
+  function updateSaveStatusUI() {
+    const el = document.getElementById('saveStatus');
+    if (!el) return;
+    if (isSaving) { el.textContent = 'Saving…'; el.className = 'save-status saving'; }
+    else if (isDirty) { el.textContent = 'Unsaved changes'; el.className = 'save-status dirty'; }
+    else { el.textContent = 'All changes saved'; el.className = 'save-status'; }
+  }
+
+  function markDirty() {
+    isDirty = true;
+    updateSaveStatusUI();
+    clearTimeout(draftSaveTimer);
+    draftSaveTimer = setTimeout(saveDraftToLocalStorage, 1200);
+  }
+
+  function saveDraftToLocalStorage() {
+    try {
+      localStorage.setItem(draftKey(), JSON.stringify({
+        data: serializeDocument(), name: currentDocumentName, savedAt: Date.now(),
+      }));
+    } catch { /* storage full / unavailable — not critical */ }
+  }
+
+  function clearDraft(key) {
+    try { localStorage.removeItem(key || draftKey()); } catch { /* ignore */ }
+  }
+
+  function tryRestoreDraft() {
+    try {
+      const raw = localStorage.getItem(draftKey());
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.data || !parsed.data.pages || !parsed.data.pages.length) return null;
+      return parsed;
+    } catch { return null; }
+  }
+
+  async function runAutoSave() {
+    if (!autoSaveEnabled || !isDirty || isSaving) return;
+    isSaving = true;
+    updateSaveStatusUI();
+    try {
+      const data = serializeDocument();
+      if (currentDocumentId) {
+        await window.__docStudioApi.updateDocument(currentDocumentId, { name: currentDocumentName, data });
+      } else {
+        const oldKey = draftKey();
+        const created = await window.__docStudioApi.createDocument({ name: currentDocumentName, data });
+        currentDocumentId = created.id;
+        clearDraft(oldKey);
+      }
+      isDirty = false;
+      clearDraft();
+    } catch (err) {
+      console.error('Auto-save failed:', err);
+    } finally {
+      isSaving = false;
+      updateSaveStatusUI();
+    }
+  }
+  autoSaveTimer = setInterval(runAutoSave, 20000);
+
+  const autoSaveToggleEl = document.getElementById('autoSaveToggle');
+  if (autoSaveToggleEl) {
+    autoSaveToggleEl.checked = autoSaveEnabled;
+    autoSaveToggleEl.addEventListener('change', (e) => {
+      autoSaveEnabled = e.target.checked;
+      localStorage.setItem('docStudioAutoSaveEnabled', autoSaveEnabled ? '1' : '0');
+    });
+  }
+
   function showToast(type, msg) {
     const el = document.getElementById('dsToast');
     if (!el) { alert(msg); return; }
@@ -1713,17 +1993,24 @@ function mountDocumentStudio() {
     if (name === null) return;
     currentDocumentName = name.trim() || currentDocumentName;
     const data = serializeDocument();
+    isSaving = true; updateSaveStatusUI();
     try {
       if (currentDocumentId) {
         await window.__docStudioApi.updateDocument(currentDocumentId, { name: currentDocumentName, data });
       } else {
+        const oldKey = draftKey();
         const created = await window.__docStudioApi.createDocument({ name: currentDocumentName, data });
         currentDocumentId = created.id;
+        clearDraft(oldKey);
       }
+      isDirty = false;
+      clearDraft();
       showToast('success', 'Saved ✓');
       setTimeout(() => { window.__docStudioNavigateToList && window.__docStudioNavigateToList(); }, 700);
     } catch (err) {
       showToast('error', err.message || 'Failed to save document');
+    } finally {
+      isSaving = false; updateSaveStatusUI();
     }
   }
   document.getElementById('saveBtn').addEventListener('click', saveCurrentDocument);
@@ -1756,11 +2043,14 @@ function mountDocumentStudio() {
     btn.disabled = true; const original = btn.textContent; btn.textContent = 'Sending…';
     try {
       if (!currentDocumentId) {
+        const oldKey = draftKey();
         const created = await window.__docStudioApi.createDocument({ name: currentDocumentName, data: serializeDocument() });
         currentDocumentId = created.id;
+        clearDraft(oldKey);
       } else {
         await window.__docStudioApi.updateDocument(currentDocumentId, { name: currentDocumentName, data: serializeDocument() });
       }
+      isDirty = false; clearDraft(); updateSaveStatusUI();
       await window.__docStudioApi.sendEmail(currentDocumentId, {
         to,
         subject: document.getElementById('emailSubjectInput').value.trim(),
@@ -1820,9 +2110,20 @@ function mountDocumentStudio() {
   renderTemplateGallery();
   renderInsertGrid();
   addPage('dark-slash');
-  if (!window.__docStudioInitialData) {
-    loadTemplate('invoice', { skipHistory: true });
+
+  const restoredDraft = tryRestoreDraft();
+  if (restoredDraft) {
+    loadDocumentData(restoredDraft.data);
+    if (restoredDraft.name) currentDocumentName = restoredDraft.name;
+    showToast('success', 'Restored your unsaved draft');
+  } else if (window.__docStudioInitialData) {
+    loadDocumentData(window.__docStudioInitialData);
+  } else if (window.__docStudioStartTemplateId) {
+    loadTemplate(window.__docStudioStartTemplateId, { skipHistory: true });
   }
+  // else: blank document chosen on the start screen — keep the default empty page.
+  isDirty = false;
+  updateSaveStatusUI();
   pageHistories.get(activePageId).undo.length = 0;
   updateUndoRedoButtons();
 
@@ -1831,12 +2132,11 @@ function mountDocumentStudio() {
   });
 
   loadCustomTemplatesIntoGallery();
-  if (window.__docStudioInitialData) {
-    loadDocumentData(window.__docStudioInitialData);
-  }
 
   /* ════════════════════════ CLEANUP (returned to React) ════════════════════════ */
   return function cleanupDocumentStudio() {
+    clearInterval(autoSaveTimer);
+    clearTimeout(draftSaveTimer);
     document.removeEventListener('selectionchange', onSelectionChange);
     document.removeEventListener('keydown', onGlobalKeydown);
     document.removeEventListener('click', onDocumentClickClosePopovers);
@@ -1845,5 +2145,9 @@ function mountDocumentStudio() {
     if (signatureWindowMouseUpHandler) window.removeEventListener('mouseup', signatureWindowMouseUpHandler);
     const sigOverlay = document.getElementById('sigModalOverlay');
     if (sigOverlay) sigOverlay.remove();
+    removeHoverPreview();
+    textEditTimers.forEach((t) => clearTimeout(t));
+    textEditTimers.clear();
+    textEditSnapshots.clear();
   };
 }

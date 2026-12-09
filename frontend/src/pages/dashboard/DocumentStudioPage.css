@@ -12,8 +12,14 @@
   .doc-studio-page, .doc-studio-page *, .doc-studio-page *::before, .doc-studio-page *::after { box-sizing: border-box; }
   /* App-shell layout: the page itself never scrolls — only the canvas
      (.preview-wrap) and the sidebar scroll internally, so the topbar and
-     format toolbar always stay in view. */
-  .doc-studio-page { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+     format toolbar always stay in view.
+     Scoped to .ds-root (the real page root only) — NOT bare .doc-studio-page,
+     because signature/email modals are built detached (appended to <body>)
+     and reuse the plain .doc-studio-page class just to pick up the theme
+     variables and scoped selectors below; giving them this shell layout too
+     would turn their own fixed, full-screen overlay box into a squashed
+     flex column, breaking their position. */
+  .doc-studio-page.ds-root { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
   .doc-studio-page { margin: 0; background: var(--app-bg); color: var(--app-text); font-family: 'Barlow', sans-serif; }
   .doc-studio-page .bb { font-family: 'Bebas Neue', sans-serif; } .doc-studio-page .bc { font-family: 'Barlow Condensed', sans-serif; }
 
@@ -21,6 +27,11 @@
   .doc-studio-page .topbar h1 { margin:0; font-size:20px; letter-spacing:1px; }
   .doc-studio-page .topbar p { margin:1px 0 0; font-size:11px; color:var(--app-text2); font-family:'Barlow Condensed', sans-serif; }
   .doc-studio-page .topbar .actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .doc-studio-page .save-status { font-size:11px; color:var(--app-text2); font-family:'Barlow Condensed', sans-serif; letter-spacing:.3px; white-space:nowrap; }
+  .doc-studio-page .save-status.dirty { color:var(--org); }
+  .doc-studio-page .save-status.saving { color:var(--teal); }
+  .doc-studio-page .autosave-toggle { display:flex; align-items:center; gap:5px; font-size:11px; color:var(--app-text2); font-family:'Barlow Condensed', sans-serif; cursor:pointer; white-space:nowrap; }
+  .doc-studio-page .autosave-toggle input { width:13px; height:13px; cursor:pointer; }
 
   .doc-studio-page .btn { padding:9px 16px; border-radius:4px; border:1px solid var(--app-border); background:var(--app-panel); color:var(--app-text); font-size:12.5px; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px; font-family:'Barlow Condensed', sans-serif; letter-spacing:.5px; }
   .doc-studio-page .btn:hover { border-color: var(--org); }
@@ -40,6 +51,12 @@
   .doc-studio-page .tabs button.active { color:var(--org); border-bottom-color:var(--org); }
   .doc-studio-page .tab-panel { display:none; padding:16px; }
   .doc-studio-page .tab-panel.active { display:block; }
+
+  /* ───────── Hover previews (templates / themes / insert items) ───────── */
+  .doc-studio-page .hover-preview-popover { position:fixed; z-index:500; background:#fff; border-radius:8px; box-shadow:0 20px 50px rgba(0,0,0,.35); overflow:hidden; pointer-events:none; border:1px solid rgba(0,0,0,.08); }
+  .doc-studio-page .hover-preview-inner { transform-origin:top left; }
+  .doc-studio-page .hover-preview-page { background:#fff; color:#1a1a1a; display:flex; flex-direction:column; font-family:'Barlow', sans-serif; }
+  .doc-studio-page .hover-preview-page .bodyBlocks { padding:30px 44px; }
 
   .doc-studio-page .gallery-card { border:1px solid var(--app-border); border-radius:6px; padding:10px; margin-bottom:10px; cursor:pointer; transition:border-color .15s, transform .1s; }
   .doc-studio-page .gallery-card:hover { border-color:var(--org); transform:translateY(-1px); }
@@ -301,14 +318,24 @@
   .doc-studio-page .ds-toast.success { background:#1a7a4a; }
   .doc-studio-page .ds-toast.error { background:#b03030; }
 
-  /* ───────── Generic modal (save / email / my documents) ───────── */
-  .doc-studio-page .sig-modal label { display:block; font-size:11px; font-weight:700; letter-spacing:.5px; color:var(--app-text2); margin:0 0 6px; font-family:'Barlow Condensed', sans-serif; text-transform:uppercase; }
+  /* ───────── Generic modal fields (save / email) ───────── */
+  .doc-studio-page .sig-modal label { display:block; font-size:11px; font-weight:700; letter-spacing:.5px; color:#6b7280; margin:0 0 6px; font-family:'Barlow Condensed', sans-serif; text-transform:uppercase; }
   .doc-studio-page .sig-modal textarea.sig-type-input { resize:vertical; min-height:70px; font-family:'Barlow', sans-serif; }
-  .doc-studio-page .sig-modal .field { margin-bottom:14px; }
+  .doc-studio-page .sig-modal .field { margin-bottom:16px; }
+  .doc-studio-page .sig-type-input:focus { outline:none; border-color:var(--org); box-shadow:0 0 0 3px rgba(232,98,26,.12); }
 
-  .doc-studio-page .docs-list-host { max-height:360px; overflow-y:auto; }
-  .doc-studio-page .docs-list-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid var(--app-border, #eee); }
-  .doc-studio-page .docs-list-name { font-size:13px; font-weight:700; color:#0e1a24; }
-  .doc-studio-page .docs-list-meta { font-size:10.5px; color:#999; margin-top:2px; text-transform:capitalize; }
-  .doc-studio-page .docs-list-actions { display:flex; gap:6px; flex-shrink:0; }
-  .doc-studio-page .docs-list-actions .btn { padding:6px 10px; font-size:11px; }
+  /* ───────── Send-by-email modal ───────── */
+  .doc-studio-page .email-modal { width:440px; }
+  .doc-studio-page .email-modal-icon {
+    width:44px; height:44px; border-radius:50%; background:rgba(232,98,26,.1); color:var(--org);
+    display:flex; align-items:center; justify-content:center; font-size:19px; margin-bottom:12px;
+  }
+  .doc-studio-page .email-modal h3 { margin-bottom:4px; }
+  .doc-studio-page .email-modal-sub { margin:0 0 18px; font-size:12px; color:#8a949e; line-height:1.5; }
+
+  /* ───────── Change-layout confirm modal ───────── */
+  .doc-studio-page .keep-content-check {
+    display:flex; align-items:flex-start; gap:9px; font-size:12.5px; color:#444; line-height:1.5;
+    background:#f8f6f2; border:1px solid #e3e3e3; border-radius:6px; padding:12px 14px; margin-bottom:4px; cursor:pointer;
+  }
+  .doc-studio-page .keep-content-check input { width:15px; height:15px; margin-top:1px; flex-shrink:0; cursor:pointer; }
