@@ -21,6 +21,16 @@ export default function DocumentStudioPage() {
     setMode('editor');
   }
 
+  // `useState`'s initializer only runs on first mount — it won't re-run when
+  // navigating client-side between routes that render this same component
+  // (e.g. clicking a "Recent documents" card on the start screen navigates
+  // from /create to /edit/:id without unmounting). Without this, `mode`
+  // stayed stuck on 'start' and the URL changed but the screen didn't, until
+  // a manual refresh forced a fresh mount. Keep `mode` in sync with `id`.
+  useEffect(() => {
+    setMode(id ? 'editor' : 'start');
+  }, [id]);
+
   useEffect(() => {
     if (mode !== 'editor') return undefined;
     window.__docStudioApi = documentStudioService;
@@ -601,6 +611,8 @@ function mountDocumentStudio() {
     const popover = document.createElement('div');
     popover.className = 'hover-preview-popover doc-studio-page';
     popover.id = 'hoverPreviewPopover';
+    const rootTheme = document.querySelector('.doc-studio-page.ds-root')?.getAttribute('data-theme');
+    if (rootTheme) popover.setAttribute('data-theme', rootTheme);
     const inner = document.createElement('div');
     inner.className = 'hover-preview-inner';
     inner.style.transform = `scale(${scale})`;
@@ -898,6 +910,8 @@ function mountDocumentStudio() {
     const overlay = document.createElement('div');
     overlay.className = 'sig-modal-overlay doc-studio-page';
     overlay.id = 'sigModalOverlay';
+    const rootTheme = document.querySelector('.doc-studio-page.ds-root')?.getAttribute('data-theme');
+    if (rootTheme) overlay.setAttribute('data-theme', rootTheme);
     overlay.innerHTML = `
       <div class="sig-modal">
         <h3>ADD SIGNATURE</h3>

@@ -53,7 +53,7 @@
   .doc-studio-page .tab-panel.active { display:block; }
 
   /* ───────── Hover previews (templates / themes / insert items) ───────── */
-  .doc-studio-page .hover-preview-popover { position:fixed; z-index:500; background:#fff; border-radius:8px; box-shadow:0 20px 50px rgba(0,0,0,.35); overflow:hidden; pointer-events:none; border:1px solid rgba(0,0,0,.08); }
+  .doc-studio-page .hover-preview-popover, .doc-studio-page.hover-preview-popover { position:fixed; z-index:500; background:#fff; border-radius:8px; box-shadow:0 20px 50px rgba(0,0,0,.35); overflow:hidden; pointer-events:none; border:1px solid rgba(0,0,0,.08); }
   .doc-studio-page .hover-preview-inner { transform-origin:top left; }
   .doc-studio-page .hover-preview-page { background:#fff; color:#1a1a1a; display:flex; flex-direction:column; font-family:'Barlow', sans-serif; }
   .doc-studio-page .hover-preview-page .bodyBlocks { padding:30px 44px; }
@@ -163,8 +163,8 @@
   .doc-studio-page .sig-add-btn:hover { border-color:var(--org); color:var(--org); }
 
   /* ───────── Signature capture modal (draw / type / upload) ───────── */
-  .doc-studio-page .sig-modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:300; display:none; align-items:center; justify-content:center; }
-  .doc-studio-page .sig-modal-overlay.show { display:flex; }
+  .doc-studio-page .sig-modal-overlay, .doc-studio-page.sig-modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:300; display:none; align-items:center; justify-content:center; }
+  .doc-studio-page .sig-modal-overlay.show, .doc-studio-page.sig-modal-overlay.show { display:flex; }
   .doc-studio-page .sig-modal { width:460px; max-width:92vw; background:#fff; border-radius:8px; padding:22px; box-shadow:0 20px 60px rgba(0,0,0,.3); }
   .doc-studio-page .sig-modal h3 { margin:0 0 16px; font-family:'Bebas Neue', sans-serif; font-size:22px; letter-spacing:1px; color:#0e1a24; }
   .doc-studio-page .sig-tabs { display:flex; gap:2px; margin-bottom:16px; border-bottom:1px solid #eee; }
