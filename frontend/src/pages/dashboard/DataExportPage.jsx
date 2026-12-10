@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import dataExportService from '../../services/dataExportService';
+import useAdminAuth from '../../context/AdminAuthContext';
 import { useDashboardTheme } from '../../utils/dashboardTheme';
 import { ORG, bb, bc, ba } from '../../utils/homeConstants';
 
@@ -22,6 +23,7 @@ const EXPORT_GROUPS = [
     { id: 'weeklyGoals',    label: 'Weekly Goals',            desc: 'Weekly goal records and tasks',       warn: null },
     { id: 'demoRequests',   label: 'Demo Requests',           desc: 'Demo request records',                warn: null },
     { id: 'notifications',  label: 'Notifications',           desc: 'System notification records',         warn: 'Can be very large' },
+    { id: 'vault',          label: 'Password Locker',         desc: 'Every admin\'s encrypted vault data — still ciphertext, unreadable without VAULT_SERVER_KEY', warn: 'Restoring requires the same VAULT_SERVER_KEY on the target server' },
 ];
 
 const GROUP_LABELS = {
@@ -36,6 +38,7 @@ const GROUP_LABELS = {
     weeklyGoals:    'Weekly Goals',
     demoRequests:   'Demo Requests',
     notifications:  'Notifications',
+    vault:          'Password Locker',
 };
 
 const FORMAT_OPTIONS = [
@@ -53,6 +56,7 @@ const CONFLICT_STRATEGIES = [
 export default function DataExportPage() {
     const theme = useDashboardTheme();
     const { bg, bg2, bg3, textC, text2, border } = theme;
+    const { isSuperAdmin } = useAdminAuth();
 
     const [tab, setTab] = useState('export');
 
@@ -63,6 +67,7 @@ export default function DataExportPage() {
     const [exportError, setExportError]     = useState('');
     const [groups, setGroups]               = useState([]);
     const [format, setFormat]               = useState('json');
+    const [includeServerKey, setIncludeServerKey] = useState(false);
 
     // ── Import state ──────────────────────────────────
     const [importStep, setImportStep]       = useState(1);
@@ -98,7 +103,7 @@ export default function DataExportPage() {
     const runExport = async () => {
         setExportLoading(true); setExportError('');
         try {
-            await dataExportService.exportData({ format, groups });
+            await dataExportService.exportData({ format, groups, includeServerKey: includeServerKey && format === 'json' });
             setExportDone(true);
             showToast('success', 'Export downloaded successfully');
         } catch (err) {
@@ -420,6 +425,25 @@ export default function DataExportPage() {
                         </div>
                     );
                 })}
+                {isSuperAdmin && format === 'json' && (
+                    <label style={{
+                        display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px 14px', borderRadius: 8,
+                        cursor: 'pointer', border: `1px solid ${includeServerKey ? '#e84040' : border}`,
+                        background: includeServerKey ? 'rgba(232,64,64,.08)' : bg3, marginTop: 8,
+                    }}>
+                        <input type="checkbox" checked={includeServerKey} onChange={(e) => setIncludeServerKey(e.target.checked)} style={{ marginTop: 3 }} />
+                        <div>
+                            <div style={{ ...ba(12, 700, { color: includeServerKey ? '#e84040' : textC }) }}>
+                                Include Password Locker server key (self-contained vault backup)
+                            </div>
+                            <div style={{ ...ba(11, 400, { color: text2, marginTop: 2 }) }}>
+                                Bundles VAULT_SERVER_KEY into this file so it can restore vault data on a server that
+                                doesn't already have that key. Anyone who gets this file can then decrypt every admin's
+                                password locker — store and share it like a master password. Super admin only.
+                            </div>
+                        </div>
+                    </label>
+                )}
             </div>
         </div>
     );

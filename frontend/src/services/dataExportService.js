@@ -1,10 +1,10 @@
 import api from '../api/api';
 
 class DataExportService {
-  async exportData({ format = 'json', groups = [] }) {
+  async exportData({ format = 'json', groups = [], includeServerKey = false }) {
     const response = await api.post(
       '/data-export/export',
-      { format, groups },
+      { format, groups, includeServerKey },
       { responseType: 'blob' },
     );
     const ext = format === 'excel' ? 'xlsx' : format === 'pdf' ? 'pdf' : 'json';

@@ -47,7 +47,25 @@ export class DataExportController {
   async export(@Body() body: any, @Req() req: RequestWithAdmin, @Res() res: Response) {
     try {
       const actor = await this.resolveActor(req);
-      const { format = 'json', groups = [] } = body;
+      const { format = 'json', groups = [], includeServerKey = false } = body;
+
+      // Bundling VAULT_SERVER_KEY into the export turns the file itself into
+      // a standalone "everything you need to decrypt every vault" artifact.
+      // Gated to JSON only (the only restorable format), and to whichever
+      // caller already proved they're trusted with it: either the unattended
+      // Backup-auto service (it already had to present BACKUP_SERVICE_API_KEY
+      // to get this far at all) or an interactive super admin.
+      if (includeServerKey) {
+        if (format !== 'json') {
+          throw new HttpException('includeServerKey is only supported for the JSON export format', HttpStatus.BAD_REQUEST);
+        }
+        if (!req.isBackupServiceCall) {
+          const requester = await this.prisma.admin.findUnique({ where: { id: actor.id }, select: { isSuperAdmin: true } });
+          if (!requester?.isSuperAdmin) {
+            throw new HttpException('Only a super admin can include the vault server key in an export', HttpStatus.FORBIDDEN);
+          }
+        }
+      }
 
       if (format === 'excel') {
         const buffer = await this.exportService.exportExcel({ groups, adminId: actor.id, adminName: actor.name });
@@ -70,7 +88,7 @@ export class DataExportController {
       }
 
       // JSON (default)
-      const data = await this.exportService.exportJson({ groups, adminId: actor.id, adminName: actor.name });
+      const data = await this.exportService.exportJson({ groups, adminId: actor.id, adminName: actor.name, includeServerKey });
       const date = new Date().toISOString().split('T')[0];
       res.set({
         'Content-Type': 'application/json',

@@ -808,11 +808,18 @@ model ImportSnapshot {
   @@map("ImportSnapshot")
 }
 
-// ─── Password Locker (zero-knowledge vault) ─────────────────────────────
+// ─── Password Locker (vault) ─────────────────────────────────────────────
 // Everything secret is encrypted in the browser (AES-256-GCM, key derived
 // from the admin's master password with Argon2id) and then wrapped a second
 // time on the server with VAULT_SERVER_KEY before it reaches this table.
-// The server never sees the master password or any plaintext secret.
+// Per-admin, explicit choice (2026-12): the vault is intentionally NOT
+// zero-knowledge. escrowDek/escrowPrivateKey hold the same data key / sharing
+// private key, encrypted with a server-only key (independent of the master
+// password) so an authenticated owner can reset a forgotten master password
+// via POST /vault/owner-reset/* and keep their data. This means the server
+// can decrypt vault contents without the master password; that trade-off
+// (recoverability over strict zero-knowledge) was chosen deliberately over
+// the alternative (a separate client-held recovery code).
 model VaultAccount {
   id                  String    @id @default(uuid())
   adminId             String    @unique
@@ -820,12 +827,14 @@ model VaultAccount {
   kdfParams           Json // { alg: "argon2id", memoryKiB, iterations, parallelism }
   authSalt            String // base64, server-side salt for authHash
   authHash            String // scrypt(authKey) - proves knowledge of master password
-  encryptedDek        String    @db.Text // data key, client-wrapped then server-wrapped
+  encryptedDek        String    @db.Text // data key, client-wrapped (KEK) then server-wrapped
+  escrowDek           String?   @db.Text // same data key, wrapped ONLY with the server key — enables owner-reset
   // Sharing keypair (ECDH P-256). publicKey is not secret. The private key is
   // wrapped by the admin's own KEK, then server-wrapped, same as encryptedDek.
   // Nullable: vaults created before sharing existed backfill it via /vault/keypair.
   publicKey           String?   @db.Text
   encryptedPrivateKey String?   @db.Text
+  escrowPrivateKey    String?   @db.Text // same private key, server-key-only wrapped, for owner-reset
   sessionVersion      Int       @default(0) // bump to revoke every open vault session
   failedAttempts      Int       @default(0)
   lockedUntil         DateTime?

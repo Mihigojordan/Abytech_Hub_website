@@ -10,8 +10,9 @@ export class DataExportService {
     groups?: string[];
     adminId: string;
     adminName: string;
+    includeServerKey?: boolean;
   }) {
-    const { groups = [], adminId, adminName } = options;
+    const { groups = [], adminId, adminName, includeServerKey = false } = options;
     const hasGroup = (g: string) => groups.length === 0 || groups.includes(g);
 
     const [permissions, admins, adminPermissions] = await Promise.all([
@@ -35,6 +36,13 @@ export class DataExportService {
       weeklyGoals: [],
       demoRequests: [],
       notifications: [],
+      // Password locker — ciphertext rows only. The server's wrapping key
+      // (VAULT_SERVER_KEY) is an env var, never part of this export; the
+      // restore side assumes the target environment already has the same
+      // VAULT_SERVER_KEY, or these rows stay permanently undecryptable.
+      vaultAccounts: [],
+      vaultItems: [],
+      vaultSharedItems: [],
     };
 
     if (hasGroup('expenses')) {
@@ -78,22 +86,44 @@ export class DataExportService {
       data.notifications = await this.prisma.notification.findMany({ orderBy: { createdAt: 'asc' } });
     }
 
+    if (hasGroup('vault')) {
+      const [vaultAccounts, vaultItems, vaultSharedItems] = await Promise.all([
+        this.prisma.vaultAccount.findMany({ orderBy: { createdAt: 'asc' } }),
+        this.prisma.vaultItem.findMany({ orderBy: { createdAt: 'asc' } }),
+        this.prisma.vaultSharedItem.findMany({ orderBy: { createdAt: 'asc' } }),
+      ]);
+      data.vaultAccounts = vaultAccounts;
+      data.vaultItems = vaultItems;
+      data.vaultSharedItems = vaultSharedItems;
+    }
+
     const counts: Record<string, number> = {};
     for (const [key, val] of Object.entries(data)) {
       counts[key] = Array.isArray(val) ? val.length : 0;
     }
 
-    return {
-      meta: {
-        exportedAt: new Date().toISOString(),
-        exportedBy: adminName,
-        exportedById: adminId,
-        version: '1.0',
-        groups: groups.length ? groups : ['all'],
-        counts,
-      },
-      data,
+    const meta: Record<string, any> = {
+      exportedAt: new Date().toISOString(),
+      exportedBy: adminName,
+      exportedById: adminId,
+      version: '1.0',
+      groups: groups.length ? groups : ['all'],
+      counts,
     };
+
+    if (includeServerKey) {
+      // Makes this file self-contained for restoring the vault on a server
+      // that doesn't already have VAULT_SERVER_KEY configured. This is a
+      // deliberate, explicit trade-off the requester chose: whoever holds
+      // this file can now decrypt every admin's password locker on their
+      // own, with nothing else needed. Treat this file like a master
+      // password from this point on — store it at least as carefully.
+      meta.vaultServerKey = process.env.VAULT_SERVER_KEY ?? null;
+      meta.warning =
+        'This export includes VAULT_SERVER_KEY. Anyone who gets this file can decrypt every admin\'s password locker contents on their own. Store and share it with the same care as a master password.';
+    }
+
+    return { meta, data };
   }
 
   async exportExcel(options: {

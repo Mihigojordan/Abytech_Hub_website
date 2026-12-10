@@ -46,9 +46,13 @@ export interface SetupInput {
   kdfParams: KdfParams;
   authKey: string;
   encryptedDek: CipherBlob;
+  /** Raw DEK, base64 — sent once over the authenticated connection so the
+   *  server can hold a standing escrow copy for owner-authenticated reset. */
+  rawDek: string;
   /** ECDH P-256 sharing keypair, generated client-side alongside the DEK. */
   publicKey?: string;
   encryptedPrivateKey?: CipherBlob;
+  rawPrivateKey?: string;
 }
 
 export interface ChangeMasterInput {
@@ -58,6 +62,21 @@ export interface ChangeMasterInput {
   newAuthKey: string;
   newEncryptedDek: CipherBlob;
   /** Re-wrap of the same sharing private key under the new master password. */
+  newEncryptedPrivateKey?: CipherBlob;
+}
+
+export interface EnableRecoveryInput {
+  /** Raw DEK (not wrapped by the KEK), base64 — only sent while the vault is
+   *  already unlocked, i.e. the admin currently knows their master password. */
+  rawDek: string;
+  rawPrivateKey?: string;
+}
+
+export interface OwnerResetCompleteInput {
+  newKdfSalt: string;
+  newKdfParams: KdfParams;
+  newAuthKey: string;
+  newEncryptedDek: CipherBlob;
   newEncryptedPrivateKey?: CipherBlob;
 }
 
@@ -137,6 +156,7 @@ export class VaultService {
       lockedUntil: vault.lockedUntil && vault.lockedUntil > new Date() ? vault.lockedUntil : null,
       lastUnlockedAt: vault.lastUnlockedAt,
       canShare: Boolean(vault.publicKey),
+      canRecover: Boolean(vault.escrowDek),
     };
   }
 
@@ -145,7 +165,14 @@ export class VaultService {
     const kdfParams = this.assertKdf(input?.kdfParams);
     const authKey = this.assertBase64(input?.authKey, 'authKey', 32);
     const dek = this.assertBlob(input?.encryptedDek, 'encryptedDek');
+    const rawDek = this.assertBase64(input?.rawDek, 'rawDek', 32);
     const keypair = input?.publicKey ? this.assertKeypair(input) : null;
+    const rawPrivateKey = input?.rawPrivateKey
+      ? this.assertBase64(input.rawPrivateKey, 'rawPrivateKey')
+      : null;
+    if (keypair && !rawPrivateKey) {
+      throw new BadRequestException('rawPrivateKey is required for a sharing-enabled vault');
+    }
 
     const existing = await this.prisma.vaultAccount.findUnique({ where: { adminId } });
     if (existing) throw new ConflictException('Vault already exists');
@@ -163,8 +190,10 @@ export class VaultService {
         authSalt,
         authHash,
         encryptedDek: this.crypto.seal(dek, this.dekContext(id)),
+        escrowDek: this.crypto.seal(rawDek, this.escrowDekContext(id)),
         publicKey: keypair?.publicKey ?? null,
         encryptedPrivateKey: keypair ? this.crypto.seal(keypair.privateKey, this.privateKeyContext(id)) : null,
+        escrowPrivateKey: rawPrivateKey ? this.crypto.seal(rawPrivateKey, this.escrowPrivateKeyContext(id)) : null,
         lastUnlockedAt: new Date(),
       },
     });
@@ -242,6 +271,106 @@ export class VaultService {
     return { token: this.issueSession(adminId, updated.id, updated.sessionVersion) };
   }
 
+  /**
+   * Lets an admin who still knows their current master password hand the
+   * server a standing escrow copy of their raw DEK (and sharing private key),
+   * wrapped only with the server key. This is what makes owner-reset possible
+   * later if they forget their password — vaults created before this existed
+   * need to call this once while still unlocked to opt in.
+   */
+  async enableRecovery(adminId: string, vaultId: string, input: EnableRecoveryInput) {
+    const vault = await this.prisma.vaultAccount.findUnique({ where: { id: vaultId } });
+    if (!vault || vault.adminId !== adminId) throw new NotFoundException('Vault not found');
+    const rawDek = this.assertBase64(input?.rawDek, 'rawDek', 32);
+    const rawPrivateKey = input?.rawPrivateKey
+      ? this.assertBase64(input.rawPrivateKey, 'rawPrivateKey')
+      : null;
+    if (vault.publicKey && !rawPrivateKey) {
+      throw new BadRequestException('rawPrivateKey is required for a sharing-enabled vault');
+    }
+
+    await this.prisma.vaultAccount.update({
+      where: { id: vault.id },
+      data: {
+        escrowDek: this.crypto.seal(rawDek, this.escrowDekContext(vault.id)),
+        ...(rawPrivateKey && { escrowPrivateKey: this.crypto.seal(rawPrivateKey, this.escrowPrivateKeyContext(vault.id)) }),
+      },
+    });
+    return { ok: true };
+  }
+
+  async disableRecovery(adminId: string, vaultId: string) {
+    const vault = await this.prisma.vaultAccount.findUnique({ where: { id: vaultId } });
+    if (!vault || vault.adminId !== adminId) throw new NotFoundException('Vault not found');
+    await this.prisma.vaultAccount.update({
+      where: { id: vault.id },
+      data: { escrowDek: null, escrowPrivateKey: null },
+    });
+    return { ok: true };
+  }
+
+  /**
+   * Step 1 of owner-authenticated recovery: the admin is logged in (normal
+   * admin auth) but has forgotten their master password, so cannot produce a
+   * vault session the normal way. If they previously enabled recovery, the
+   * server unwraps its standing escrow copy of the DEK and hands it back —
+   * this is the explicit trade-off described on the model: the server can
+   * do this without ever knowing the master password.
+   */
+  async ownerResetStart(adminId: string) {
+    const vault = await this.prisma.vaultAccount.findUnique({ where: { adminId } });
+    if (!vault) throw new NotFoundException('No vault set up yet');
+    if (!vault.escrowDek) {
+      throw new BadRequestException(
+        'Recovery was never enabled for this vault. Unlock it with your current password once to enable it first.',
+      );
+    }
+    return {
+      rawDek: this.crypto.open(vault.escrowDek, this.escrowDekContext(vault.id)),
+      rawPrivateKey: vault.escrowPrivateKey
+        ? this.crypto.open(vault.escrowPrivateKey, this.escrowPrivateKeyContext(vault.id))
+        : null,
+      publicKey: vault.publicKey,
+    };
+  }
+
+  /** Step 2: the browser re-wrapped the DEK (and private key) under a brand
+   *  new master password; store the new envelopes and new KDF/auth material. */
+  async ownerResetComplete(adminId: string, input: OwnerResetCompleteInput) {
+    const kdfSalt = this.assertBase64(input?.newKdfSalt, 'newKdfSalt', 16);
+    const kdfParams = this.assertKdf(input?.newKdfParams);
+    const newAuthKey = this.assertBase64(input?.newAuthKey, 'newAuthKey', 32);
+    const dek = this.assertBlob(input?.newEncryptedDek, 'newEncryptedDek');
+
+    const vault = await this.prisma.vaultAccount.findUnique({ where: { adminId } });
+    if (!vault) throw new NotFoundException('No vault set up yet');
+    if (!vault.escrowDek) throw new BadRequestException('Recovery is not enabled for this vault');
+
+    const newPrivateKey = input?.newEncryptedPrivateKey
+      ? this.assertBlob(input.newEncryptedPrivateKey, 'newEncryptedPrivateKey')
+      : null;
+    if (vault.publicKey && !newPrivateKey) {
+      throw new BadRequestException('newEncryptedPrivateKey is required for a sharing-enabled vault');
+    }
+
+    const authSalt = this.crypto.newSalt();
+    const updated = await this.prisma.vaultAccount.update({
+      where: { id: vault.id },
+      data: {
+        kdfSalt,
+        kdfParams: kdfParams as any,
+        authSalt,
+        authHash: await this.crypto.hashAuthKey(newAuthKey, authSalt),
+        encryptedDek: this.crypto.seal(dek, this.dekContext(vault.id)),
+        ...(newPrivateKey && { encryptedPrivateKey: this.crypto.seal(newPrivateKey, this.privateKeyContext(vault.id)) }),
+        failedAttempts: 0,
+        lockedUntil: null,
+        sessionVersion: { increment: 1 },
+      },
+    });
+    return { token: this.issueSession(adminId, updated.id, updated.sessionVersion) };
+  }
+
   /** One-time backfill for vaults created before sharing existed. */
   async enableSharing(adminId: string, vaultId: string, input: KeypairInput) {
     const keypair = this.assertKeypair(input);
@@ -260,9 +389,10 @@ export class VaultService {
   }
 
   /**
-   * Permanently destroys the vault and every item in it. This is the only
-   * way out of a forgotten master password — nobody, including the server
-   * operator, can decrypt the items without it.
+   * Permanently destroys the vault and every item in it. For a vault with
+   * recovery enabled, prefer POST /vault/owner-reset/* — it keeps the data.
+   * This is only needed for a vault with recovery never enabled, where a
+   * forgotten master password really is unrecoverable.
    */
   async destroy(adminId: string, confirm: string) {
     if (confirm !== 'DELETE MY VAULT') {
@@ -463,6 +593,17 @@ export class VaultService {
 
   private privateKeyContext(vaultId: string) {
     return `vault-privkey:${vaultId}`;
+  }
+
+  /** Distinct AAD context from dekContext/privateKeyContext so the escrow
+   *  envelope can never be swapped in for the KEK-wrapped one (or vice versa)
+   *  even though both ultimately hold the same bytes once unwrapped. */
+  private escrowDekContext(vaultId: string) {
+    return `vault-escrow-dek:${vaultId}`;
+  }
+
+  private escrowPrivateKeyContext(vaultId: string) {
+    return `vault-escrow-privkey:${vaultId}`;
   }
 
   /** Shares are bound to the *recipient's* vault id, not the sender's. */

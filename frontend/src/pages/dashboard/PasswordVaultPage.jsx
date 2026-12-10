@@ -10,6 +10,7 @@ import vaultService from '../../services/vaultService';
 import adminAuthService from '../../services/adminAuthService';
 import {
     createVault, deriveUnlockKeys, openDek, openSharingKey, createSharingKeypair, rewrapForNewPassword,
+    prepareEnableRecovery, prepareOwnerReset,
     encryptItem, decryptItem, encryptForRecipient, decryptFromSender,
     generatePassword, passwordStrength, MIN_MASTER_LENGTH,
 } from '../../utils/vaultCrypto';
@@ -450,7 +451,7 @@ function SetupScreen({ theme, onCreated }) {
                 </Field>
                 <label style={ba(13, 500, { color: theme.text2, display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 14, cursor: 'pointer' })}>
                     <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} style={{ marginTop: 3 }} />
-                    I understand that if I forget this master password, nobody — not even AbyTech admins — can recover my items.
+                    I understand that if I forget this master password, I can reset it (and keep my items) as long as I'm still logged in to this admin account.
                 </label>
                 <ErrorText>{error}</ErrorText>
                 <Button theme={theme} type="submit" disabled={busy} style={{ width: '100%' }}>
@@ -467,6 +468,7 @@ function UnlockScreen({ theme, status, onUnlocked, onDestroyed }) {
     const [error, setError] = useState('');
     const [lockedUntil, setLockedUntil] = useState(status.lockedUntil ? new Date(status.lockedUntil) : null);
     const [showReset, setShowReset] = useState(false);
+    const [showRecover, setShowRecover] = useState(false);
     const [now, setNow] = useState(Date.now());
 
     useEffect(() => {
@@ -515,12 +517,20 @@ function UnlockScreen({ theme, status, onUnlocked, onDestroyed }) {
                     {busy ? <><Loader2 size={14} className="animate-spin" /> Decrypting…</> : <><Unlock size={14} /> Unlock</>}
                 </Button>
             </form>
-            <button onClick={() => setShowReset(true)}
+            <button onClick={() => (status.canRecover ? setShowRecover(true) : setShowReset(true))}
                 style={{ marginTop: 16, background: 'none', border: 'none', cursor: 'pointer', color: theme.text2, ...ba(12, 500), textDecoration: 'underline' }}>
                 Forgot master password?
             </button>
             <AnimatePresence>
                 {showReset && <ResetModal theme={theme} onClose={() => setShowReset(false)} onDone={onDestroyed} />}
+                {showRecover && (
+                    <OwnerResetModal
+                        theme={theme}
+                        onClose={() => setShowRecover(false)}
+                        onRecovered={onUnlocked}
+                        onFallbackDestroy={() => { setShowRecover(false); setShowReset(true); }}
+                    />
+                )}
             </AnimatePresence>
         </GateCard>
     );
@@ -543,8 +553,8 @@ function ResetModal({ theme, onClose, onDone }) {
     return (
         <Modal theme={theme} title="Delete Locker" onClose={onClose} width={440}>
             <p style={ba(13, 400, { color: theme.text2, marginBottom: 14 })}>
-                Your items are encrypted with your master password, so they cannot be recovered without it.
-                The only option is to permanently delete the locker and start again.
+                Recovery was never enabled for this locker, so there's no way to reset the master password and
+                keep the data. The only option is to permanently delete the locker and start again.
             </p>
             <Field theme={theme} label='Type "DELETE MY VAULT" to confirm'>
                 <input value={text} onChange={(e) => setText(e.target.value)} style={inputStyle(theme)} />
@@ -554,6 +564,70 @@ function ResetModal({ theme, onClose, onDone }) {
                 <Button theme={theme} variant="ghost" onClick={onClose}>Cancel</Button>
                 <Button theme={theme} variant="danger" disabled={busy || text !== 'DELETE MY VAULT'} onClick={go}><Trash2 size={14} /> Delete Forever</Button>
             </div>
+        </Modal>
+    );
+}
+
+/** Owner-authenticated reset: being logged in as this admin is enough to set
+ *  a new master password and keep every item, no old password required.
+ *  Only available when recovery was enabled for this vault (status.canRecover). */
+function OwnerResetModal({ theme, onClose, onRecovered, onFallbackDestroy }) {
+    const [next, setNext] = useState('');
+    const [confirm, setConfirm] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+
+    const submit = async (e) => {
+        e.preventDefault();
+        if (next.length < MIN_MASTER_LENGTH) return setError(`Use at least ${MIN_MASTER_LENGTH} characters`);
+        if (passwordStrength(next).score < 2) return setError('New master password is too weak — add length or variety');
+        if (next !== confirm) return setError('Passwords do not match');
+        setBusy(true);
+        setError('');
+        try {
+            const { rawDek, rawPrivateKey } = await vaultService.ownerResetStart();
+            const result = await prepareOwnerReset(next, rawDek, rawPrivateKey);
+            await vaultService.ownerResetComplete(result.body);
+            onRecovered({
+                dek: result.dek,
+                encryptedDek: result.body.newEncryptedDek,
+                privateKey: result.privateKey,
+                status: { exists: true, canRecover: true, canShare: !!result.privateKey, ...result.status },
+            });
+        } catch (err) {
+            setError(err.message);
+            setBusy(false);
+        }
+    };
+
+    return (
+        <Modal theme={theme} title="Reset Master Password" onClose={onClose} width={460}>
+            <p style={ba(13, 400, { color: theme.text2, marginBottom: 14 })}>
+                You're logged in as the owner of this locker, so you can set a new master password right now and
+                keep every item — the old password isn't needed.
+            </p>
+            <form onSubmit={submit}>
+                <Field theme={theme} label="New master password">
+                    <PasswordInput theme={theme} value={next} onChange={setNext} autoFocus autoComplete="new-password" />
+                    <StrengthMeter theme={theme} password={next} />
+                </Field>
+                <Field theme={theme} label="Confirm new master password">
+                    <PasswordInput theme={theme} value={confirm} onChange={setConfirm} autoComplete="new-password" />
+                </Field>
+                <ErrorText>{error}</ErrorText>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <button type="button" onClick={onFallbackDestroy}
+                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: theme.text2, ...ba(11, 500), textDecoration: 'underline' }}>
+                        Delete locker instead
+                    </button>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                        <Button theme={theme} variant="ghost" onClick={onClose}>Cancel</Button>
+                        <Button theme={theme} type="submit" disabled={busy}>
+                            {busy ? <Loader2 size={14} className="animate-spin" /> : <KeyRound size={14} />} Reset Password
+                        </Button>
+                    </div>
+                </div>
+            </form>
         </Modal>
     );
 }
@@ -953,6 +1027,21 @@ export default function PasswordVaultPage() {
         }
     }, [loadItems, loadDirectory, loadSentShares, loadSharedWithMe]);
 
+    // Retrofit for a vault created before owner-reset existed: send a standing
+    // escrow copy of the already-unlocked DEK/private key while the current
+    // password is still known, so a future forgotten password can be reset
+    // without losing data.
+    const enableRecoveryNow = useCallback(async () => {
+        try {
+            const body = await prepareEnableRecovery(dekRef.current, privateKeyRef.current);
+            await vaultService.enableRecovery(body);
+            setStatus((s) => ({ ...(s || {}), canRecover: true }));
+            showOperationStatus('success', 'Password recovery enabled — a forgotten password can now be reset without losing data');
+        } catch (err) {
+            showOperationStatus('error', err.message);
+        }
+    }, [showOperationStatus]);
+
     // Auto-lock after inactivity and when leaving the page.
     useEffect(() => {
         if (phase !== 'unlocked') return undefined;
@@ -1189,6 +1278,12 @@ export default function PasswordVaultPage() {
                         </div>
                         {phase === 'unlocked' && (
                             <div className="flex items-center space-x-2">
+                                {status && !status.canRecover && (
+                                    <Button theme={theme} variant="ghost" onClick={enableRecoveryNow} style={{ padding: '6px 12px' }}
+                                        title="Lets you reset a forgotten master password later without losing your items">
+                                        <ShieldCheck className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Enable Recovery</span>
+                                    </Button>
+                                )}
                                 <Button theme={theme} variant="ghost" onClick={() => setShowChangeMaster(true)} style={{ padding: '6px 12px' }}>
                                     <Settings className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Master Password</span>
                                 </Button>

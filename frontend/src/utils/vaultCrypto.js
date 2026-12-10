@@ -75,15 +75,23 @@ async function exportPublicKey(publicKey) {
   return toB64(new Uint8Array(await crypto.subtle.exportKey('raw', publicKey)));
 }
 
+async function exportPrivateKeyRaw(privateKey) {
+  return new Uint8Array(await crypto.subtle.exportKey('pkcs8', privateKey));
+}
+
+async function importPrivateKeyRaw(raw) {
+  return crypto.subtle.importKey('pkcs8', raw, ECDH_PARAMS, true, ['deriveKey']);
+}
+
 async function sealPrivateKey(kek, privateKey) {
-  const raw = new Uint8Array(await crypto.subtle.exportKey('pkcs8', privateKey));
+  const raw = await exportPrivateKeyRaw(privateKey);
   return seal(kek, raw, AAD_PRIVATE_KEY);
 }
 
 async function openPrivateKey(kek, encryptedPrivateKey) {
   const raw = await open(kek, encryptedPrivateKey, AAD_PRIVATE_KEY);
   try {
-    return await crypto.subtle.importKey('pkcs8', raw, ECDH_PARAMS, true, ['deriveKey']);
+    return await importPrivateKeyRaw(raw);
   } finally {
     raw.fill(0);
   }
@@ -91,26 +99,86 @@ async function openPrivateKey(kek, encryptedPrivateKey) {
 
 const importRemotePublicKey = (b64) => crypto.subtle.importKey('raw', fromB64(b64), ECDH_PARAMS, true, []);
 
-/** New vault: random 256-bit data key wrapped by the master-password key, plus a sharing keypair. */
+/**
+ * New vault: random 256-bit data key wrapped by the master-password key, plus
+ * a sharing keypair. The raw DEK and private key are also sent to the server
+ * once here (base64, over the authenticated HTTPS connection) as a standing
+ * escrow copy — this is what lets a forgotten master password be reset later
+ * without losing data; see POST /vault/owner-reset/* and the comment on the
+ * VaultAccount model for the trade-off this represents.
+ */
 export async function createVault(password) {
   const kdfSalt = toB64(randomBytes(16));
   const kdfParams = { ...DEFAULT_KDF };
   const { kek, authKey } = await deriveKeys(password, kdfSalt, kdfParams);
   const rawDek = randomBytes(32);
   const encryptedDek = await seal(kek, rawDek, AAD_DEK);
+  const rawDekB64 = toB64(rawDek);
   const dek = await importDek(rawDek);
   rawDek.fill(0);
 
   const { publicKey, privateKey } = await generateSharingKeypair();
   const publicKeyB64 = await exportPublicKey(publicKey);
   const encryptedPrivateKey = await sealPrivateKey(kek, privateKey);
+  const rawPrivateKeyB64 = toB64(await exportPrivateKeyRaw(privateKey));
 
   return {
-    setup: { kdfSalt, kdfParams, authKey, encryptedDek, publicKey: publicKeyB64, encryptedPrivateKey },
+    setup: {
+      kdfSalt, kdfParams, authKey, encryptedDek,
+      rawDek: rawDekB64,
+      publicKey: publicKeyB64, encryptedPrivateKey,
+      rawPrivateKey: rawPrivateKeyB64,
+    },
     dek,
     encryptedDek,
     privateKey,
     publicKey: publicKeyB64,
+  };
+}
+
+/** For a vault created before escrow existed: send a standing escrow copy of
+ *  the already-unlocked DEK/private key while the admin still knows the
+ *  current password, enabling owner-reset from then on. */
+export async function prepareEnableRecovery(dek, privateKey) {
+  const rawDek = new Uint8Array(await crypto.subtle.exportKey('raw', dek));
+  const rawDekB64 = toB64(rawDek);
+  rawDek.fill(0);
+  const rawPrivateKey = privateKey ? toB64(await exportPrivateKeyRaw(privateKey)) : undefined;
+  return { rawDek: rawDekB64, ...(rawPrivateKey && { rawPrivateKey }) };
+}
+
+/**
+ * Owner-authenticated reset: given the raw DEK/private key the server handed
+ * back (POST /vault/owner-reset/start — only possible because recovery was
+ * enabled earlier), derive a brand new KEK from the new master password and
+ * re-wrap everything under it, ready to send to /vault/owner-reset/complete.
+ */
+export async function prepareOwnerReset(newPassword, rawDekB64, rawPrivateKeyB64) {
+  const rawDek = fromB64(rawDekB64);
+  const newKdfSalt = toB64(randomBytes(16));
+  const newKdfParams = { ...DEFAULT_KDF };
+  const next = await deriveKeys(newPassword, newKdfSalt, newKdfParams);
+  const newEncryptedDek = await seal(next.kek, rawDek, AAD_DEK);
+  const dek = await importDek(rawDek);
+  rawDek.fill(0);
+
+  let privateKey = null;
+  let newEncryptedPrivateKey;
+  if (rawPrivateKeyB64) {
+    const rawPrivateKey = fromB64(rawPrivateKeyB64);
+    privateKey = await importPrivateKeyRaw(rawPrivateKey);
+    newEncryptedPrivateKey = await sealPrivateKey(next.kek, privateKey);
+    rawPrivateKey.fill(0);
+  }
+
+  return {
+    body: {
+      newKdfSalt, newKdfParams, newAuthKey: next.authKey, newEncryptedDek,
+      ...(newEncryptedPrivateKey && { newEncryptedPrivateKey }),
+    },
+    dek,
+    privateKey,
+    status: { kdfSalt: newKdfSalt, kdfParams: newKdfParams },
   };
 }
 

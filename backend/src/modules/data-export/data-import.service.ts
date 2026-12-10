@@ -30,6 +30,10 @@ type ExistingKeys = {
   weeklyGoalIds: Set<string>;
   demoRequestIds: Set<string>;
   notificationIds: Set<string>;
+  vaultAccountIds: Set<string>;
+  vaultAccountAdminIds: Set<string>;
+  vaultItemIds: Set<string>;
+  vaultSharedItemIds: Set<string>;
 };
 
 const CONFLICT_STRATEGIES = ['SKIP', 'OVERWRITE', 'ABORT_ON_CONFLICT', 'RESTORE_DELETED'] as const;
@@ -65,6 +69,9 @@ export class DataImportService {
       weeklyGoals,
       demoRequests,
       notifications,
+      vaultAccounts,
+      vaultItems,
+      vaultSharedItems,
     ] = await Promise.all([
       this.prisma.permission.findMany({ select: { id: true, name: true } }),
       this.prisma.admin.findMany({ select: { id: true, adminEmail: true } }),
@@ -80,6 +87,9 @@ export class DataImportService {
       this.prisma.weeklyGoal.findMany({ select: { id: true } }),
       this.prisma.demoRequest.findMany({ select: { id: true } }),
       this.prisma.notification.findMany({ select: { id: true } }),
+      this.prisma.vaultAccount.findMany({ select: { id: true, adminId: true } }),
+      this.prisma.vaultItem.findMany({ select: { id: true } }),
+      this.prisma.vaultSharedItem.findMany({ select: { id: true } }),
     ]);
 
     return {
@@ -101,6 +111,10 @@ export class DataImportService {
       weeklyGoalIds: new Set(weeklyGoals.map((g) => g.id)),
       demoRequestIds: new Set(demoRequests.map((d) => d.id)),
       notificationIds: new Set(notifications.map((n) => n.id)),
+      vaultAccountIds: new Set(vaultAccounts.map((v) => v.id)),
+      vaultAccountAdminIds: new Set(vaultAccounts.map((v) => v.adminId)),
+      vaultItemIds: new Set(vaultItems.map((v) => v.id)),
+      vaultSharedItemIds: new Set(vaultSharedItems.map((v) => v.id)),
     };
   }
 
@@ -172,11 +186,24 @@ export class DataImportService {
       detectedGroups.push('notifications');
       check('notifications', d.notifications, (n) => !e.notificationIds.has(n.id));
     }
+    if (hasGroup('vault') && (d.vaultAccounts?.length ?? 0) > 0) {
+      detectedGroups.push('vault');
+      check('vault', d.vaultAccounts, (v) => !e.vaultAccountIds.has(v.id) && !e.vaultAccountAdminIds.has(v.adminId));
+      check('vault', d.vaultItems ?? [], (v) => !e.vaultItemIds.has(v.id));
+      check('vault', d.vaultSharedItems ?? [], (v) => !e.vaultSharedItemIds.has(v.id));
+    }
 
     // Conflict warnings
     if (d.admins?.some((a: any) => e.adminEmails.has(a.adminEmail))) warnings.push('Some admins already exist with the same email');
     if (d.research?.some((r: any) => e.researchSlugs.has(r.slug))) warnings.push('Some research records have duplicate slugs');
     if (d.hostedWebsites?.some((h: any) => e.hostedWebsiteDomains.has(h.domain))) warnings.push('Some hosted websites have duplicate domains');
+    if (payload.meta?.vaultServerKey) {
+      warnings.push(
+        `This backup file carries a VAULT_SERVER_KEY value. Restoring vault rows does NOT set it for you — ` +
+        `if this server's .env doesn't already have the matching key, restored vault data stays undecryptable. ` +
+        `Copy it into VAULT_SERVER_KEY on this server yourself before relying on vault data here.`,
+      );
+    }
 
     return { wouldCreate, wouldUpdate, wouldSkip, detectedGroups, warnings, strategy };
   }
@@ -250,6 +277,16 @@ export class DataImportService {
         if (hasGroup('notifications') && d.notifications?.length) {
           results.push(await this.importNotifications(d.notifications, e, strategy, tx));
         }
+        if (hasGroup('vault') && d.vaultAccounts?.length) {
+          results.push(await this.importVaultAccounts(d.vaultAccounts, e, strategy, freshAdminIds, tx));
+          const freshVaultIds = new Set([...e.vaultAccountIds, ...(d.vaultAccounts ?? []).map((v: any) => v.id)]);
+          if (d.vaultItems?.length) {
+            results.push(await this.importVaultItems(d.vaultItems, e, strategy, freshVaultIds, tx));
+          }
+          if (d.vaultSharedItems?.length) {
+            results.push(await this.importVaultSharedItems(d.vaultSharedItems, e, strategy, freshVaultIds, tx));
+          }
+        }
       },
       { timeout: 120000, maxWait: 30000 },
     );
@@ -271,6 +308,11 @@ export class DataImportService {
     col('weeklyGoals', d.weeklyGoals ?? [], e.weeklyGoalIds);
     col('demoRequests', d.demoRequests ?? [], e.demoRequestIds);
     col('notifications', d.notifications ?? [], e.notificationIds);
+    createdIds['vaultAccounts'] = (d.vaultAccounts ?? [])
+      .filter((v: any) => !e.vaultAccountIds.has(v.id) && !e.vaultAccountAdminIds.has(v.adminId))
+      .map((v: any) => v.id);
+    col('vaultItems', d.vaultItems ?? [], e.vaultItemIds);
+    col('vaultSharedItems', d.vaultSharedItems ?? [], e.vaultSharedItemIds);
 
     const snapshot = await this.prisma.importSnapshot.create({
       data: {
@@ -301,6 +343,9 @@ export class DataImportService {
 
     await this.prisma.$transaction(
       async (tx) => {
+        await del(tx, tx.vaultSharedItem, ids.vaultSharedItems);
+        await del(tx, tx.vaultItem, ids.vaultItems);
+        await del(tx, tx.vaultAccount, ids.vaultAccounts);
         await del(tx, tx.notification, ids.notifications);
         await del(tx, tx.demoRequest, ids.demoRequests);
         await del(tx, tx.weeklyGoal, ids.weeklyGoals);
@@ -996,6 +1041,151 @@ export class DataImportService {
       skipped: dupItems.length,
       failed: 0,
       warnings: [],
+    };
+  }
+
+  // Password locker. Rows are opaque ciphertext — restoring them is a
+  // straightforward row copy, same as every other entity here. What makes
+  // them usable again after restore is entirely external to this file: the
+  // target environment must already have the same VAULT_SERVER_KEY that
+  // encrypted them (see the comment on VaultAccount in schema.prisma).
+  private async importVaultAccounts(items: any[], e: ExistingKeys, strategy: Strategy, adminIds: Set<string>, tx: any): Promise<ImportResult> {
+    const newItems: any[] = [];
+    const dupItems: any[] = [];
+    let failed = 0;
+
+    for (const v of items) {
+      if (e.vaultAccountIds.has(v.id) || e.vaultAccountAdminIds.has(v.adminId)) { dupItems.push(v); continue; }
+      if (!adminIds.has(v.adminId)) { failed++; continue; }
+      newItems.push(v);
+    }
+
+    let created = 0;
+    let updated = 0;
+
+    if (newItems.length > 0) {
+      created = await batchCreate(tx, tx.vaultAccount, newItems.map((v) => ({
+        id: v.id,
+        adminId: v.adminId,
+        kdfSalt: v.kdfSalt,
+        kdfParams: v.kdfParams,
+        authSalt: v.authSalt,
+        authHash: v.authHash,
+        encryptedDek: v.encryptedDek,
+        escrowDek: v.escrowDek ?? null,
+        publicKey: v.publicKey ?? null,
+        encryptedPrivateKey: v.encryptedPrivateKey ?? null,
+        escrowPrivateKey: v.escrowPrivateKey ?? null,
+        sessionVersion: v.sessionVersion ?? 0,
+        failedAttempts: v.failedAttempts ?? 0,
+        lockedUntil: v.lockedUntil ? new Date(v.lockedUntil) : null,
+        lastUnlockedAt: v.lastUnlockedAt ? new Date(v.lastUnlockedAt) : null,
+        createdAt: v.createdAt ? new Date(v.createdAt) : new Date(),
+        updatedAt: v.updatedAt ? new Date(v.updatedAt) : new Date(),
+      })));
+    }
+
+    if (strategy === 'OVERWRITE') {
+      for (const v of dupItems) {
+        await tx.vaultAccount.updateMany({
+          where: { adminId: v.adminId },
+          data: {
+            kdfSalt: v.kdfSalt, kdfParams: v.kdfParams, authSalt: v.authSalt, authHash: v.authHash,
+            encryptedDek: v.encryptedDek, escrowDek: v.escrowDek ?? null,
+            publicKey: v.publicKey ?? null, encryptedPrivateKey: v.encryptedPrivateKey ?? null, escrowPrivateKey: v.escrowPrivateKey ?? null,
+            sessionVersion: { increment: 1 }, failedAttempts: 0, lockedUntil: null,
+          },
+        });
+        updated++;
+      }
+    }
+
+    return {
+      entity: 'Password Locker Accounts',
+      total: items.length,
+      created,
+      updated,
+      skipped: strategy === 'OVERWRITE' ? 0 : dupItems.length,
+      failed,
+      warnings: failed > 0 ? [`${failed} vault accounts skipped — referenced admin not found`] : [],
+    };
+  }
+
+  private async importVaultItems(items: any[], e: ExistingKeys, strategy: Strategy, vaultIds: Set<string>, tx: any): Promise<ImportResult> {
+    const newItems: any[] = [];
+    const dupItems: any[] = [];
+    let failed = 0;
+
+    for (const v of items) {
+      if (e.vaultItemIds.has(v.id)) { dupItems.push(v); continue; }
+      if (!vaultIds.has(v.vaultId)) { failed++; continue; }
+      newItems.push(v);
+    }
+
+    let created = 0;
+    let updated = 0;
+
+    if (newItems.length > 0) {
+      created = await batchCreate(tx, tx.vaultItem, newItems.map((v) => ({
+        id: v.id,
+        vaultId: v.vaultId,
+        payload: v.payload,
+        createdAt: v.createdAt ? new Date(v.createdAt) : new Date(),
+        updatedAt: v.updatedAt ? new Date(v.updatedAt) : new Date(),
+      })));
+    }
+
+    if (strategy === 'OVERWRITE') {
+      for (const v of dupItems) {
+        await tx.vaultItem.update({ where: { id: v.id }, data: { payload: v.payload, updatedAt: new Date() } });
+        updated++;
+      }
+    }
+
+    return {
+      entity: 'Password Locker Items',
+      total: items.length,
+      created,
+      updated,
+      skipped: strategy === 'OVERWRITE' ? 0 : dupItems.length,
+      failed,
+      warnings: failed > 0 ? [`${failed} vault items skipped — referenced vault account not found`] : [],
+    };
+  }
+
+  private async importVaultSharedItems(items: any[], e: ExistingKeys, strategy: Strategy, vaultIds: Set<string>, tx: any): Promise<ImportResult> {
+    const newItems: any[] = [];
+    const dupItems: any[] = [];
+    let failed = 0;
+
+    for (const v of items) {
+      if (e.vaultSharedItemIds.has(v.id)) { dupItems.push(v); continue; }
+      if (!vaultIds.has(v.fromVaultId) || !vaultIds.has(v.toVaultId)) { failed++; continue; }
+      newItems.push(v);
+    }
+
+    let created = 0;
+
+    if (newItems.length > 0) {
+      created = await batchCreate(tx, tx.vaultSharedItem, newItems.map((v) => ({
+        id: v.id,
+        fromVaultId: v.fromVaultId,
+        toVaultId: v.toVaultId,
+        fromItemId: v.fromItemId ?? null,
+        ephemeralPublicKey: v.ephemeralPublicKey,
+        payload: v.payload,
+        createdAt: v.createdAt ? new Date(v.createdAt) : new Date(),
+      })));
+    }
+
+    return {
+      entity: 'Password Locker Shares',
+      total: items.length,
+      created,
+      updated: 0,
+      skipped: dupItems.length,
+      failed,
+      warnings: failed > 0 ? [`${failed} shared vault items skipped — referenced vault account not found`] : [],
     };
   }
 }

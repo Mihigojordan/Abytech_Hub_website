@@ -19,7 +19,9 @@ import {
   ChangeMasterInput,
   CipherBlob,
   CreateShareInput,
+  EnableRecoveryInput,
   KeypairInput,
+  OwnerResetCompleteInput,
   SetupInput,
   VaultService,
 } from './vault.service';
@@ -103,6 +105,46 @@ export class VaultController {
   @UseGuards(VaultSessionGuard)
   enableSharing(@Req() req: RequestWithVault, @Body() body: KeypairInput) {
     return this.vaultService.enableSharing(req.admin!.id, req.vault!.id, body);
+  }
+
+  // ── Owner-authenticated recovery ──────────────────────────────────────
+  // enable/disable-recovery need an unlocked vault (the admin currently
+  // knows the master password and is handing the server a standing escrow
+  // copy). owner-reset/* are the opposite case — no vault session exists
+  // because the password is forgotten — so they're gated only by the normal
+  // admin login (AdminJwtAuthGuard, already applied at the controller).
+
+  @Post('enable-recovery')
+  @HttpCode(200)
+  @UseGuards(VaultSessionGuard)
+  enableRecovery(@Req() req: RequestWithVault, @Body() body: EnableRecoveryInput) {
+    return this.vaultService.enableRecovery(req.admin!.id, req.vault!.id, body);
+  }
+
+  @Post('disable-recovery')
+  @HttpCode(200)
+  @UseGuards(VaultSessionGuard)
+  disableRecovery(@Req() req: RequestWithVault) {
+    return this.vaultService.disableRecovery(req.admin!.id, req.vault!.id);
+  }
+
+  @Post('owner-reset/start')
+  @HttpCode(200)
+  async ownerResetStart(@Req() req: RequestWithVault, @Res({ passthrough: true }) res: Response) {
+    res.setHeader('Cache-Control', 'no-store');
+    return this.vaultService.ownerResetStart(req.admin!.id);
+  }
+
+  @Post('owner-reset/complete')
+  @HttpCode(200)
+  async ownerResetComplete(
+    @Req() req: RequestWithVault,
+    @Body() body: OwnerResetCompleteInput,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { token } = await this.vaultService.ownerResetComplete(req.admin!.id, body);
+    this.setSession(res, token);
+    return { ok: true };
   }
 
   @Get('directory')

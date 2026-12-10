@@ -23,6 +23,11 @@ const vaultService = {
   lock: () => wrap(() => api.post('/vault/lock'), 'Failed to lock vault'),
   changeMaster: (body) => wrap(() => api.post('/vault/change-master', body), 'Failed to change master password'),
   destroy: (confirm) => wrap(() => api.delete('/vault', { data: { confirm } }), 'Failed to delete vault'),
+
+  enableRecovery: (body) => wrap(() => api.post('/vault/enable-recovery', body), 'Failed to enable password recovery'),
+  disableRecovery: () => wrap(() => api.post('/vault/disable-recovery'), 'Failed to disable password recovery'),
+  ownerResetStart: () => wrap(() => api.post('/vault/owner-reset/start'), 'Failed to start password reset'),
+  ownerResetComplete: (body) => wrap(() => api.post('/vault/owner-reset/complete', body), 'Failed to reset master password'),
   listItems: () => wrap(() => api.get('/vault/items'), 'Failed to load items'),
   createItem: (payload) => wrap(() => api.post('/vault/items', { payload }), 'Failed to save item'),
   updateItem: (id, payload) => wrap(() => api.put(`/vault/items/${id}`, { payload }), 'Failed to save item'),
